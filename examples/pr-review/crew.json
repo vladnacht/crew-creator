@@ -1,0 +1,444 @@
+{
+  "name": "pr-review",
+  "title": "PR Review Crew",
+  "description": "Full review of a pull request (correctness, security, tests, maintainability) by a crew of subagents, every changed file covered cell by cell with proof. Use for: review this PR, review my changes, « relis cette PR ».",
+  "author": {
+    "name": "Kamal NASSIROU"
+  },
+  "run_dir": ".pr-review",
+  "unit": {
+    "singular": "changed file",
+    "plural": "changed files",
+    "kinds": [
+      "source",
+      "test",
+      "config",
+      "migration",
+      "doc"
+    ],
+    "required": [
+      "path",
+      "lang"
+    ],
+    "fields": {
+      "path": "repo-relative path",
+      "lang": "language",
+      "hunks": "number of hunks",
+      "callers": "ids of units that import it"
+    },
+    "critical_when": "touches auth, payments, secrets or migrations, or is imported by more than 5 units",
+    "groups": {
+      "singular": "concern",
+      "plural": "concerns",
+      "hint": "files that change together for one reason"
+    },
+    "discover": {
+      "command": "git diff --name-only $(git merge-base origin/main HEAD)...HEAD",
+      "notes": "One line per changed file. Also list new migrations under db/ or migrations/ even if the diff does not show them, and classify each file by kind."
+    }
+  },
+  "dimensions": {
+    "lang": {
+      "from": "field",
+      "field": "lang",
+      "default": "unknown"
+    }
+  },
+  "depths": {
+    "quick": {
+      "critical_only": true,
+      "baseline": [
+        "cor.compiles",
+        "sec.secrets"
+      ]
+    },
+    "standard": {
+      "critical_only": false
+    },
+    "exhaustive": {
+      "critical_only": false,
+      "extra": [
+        "mnt.naming",
+        "mnt.dead-code"
+      ]
+    }
+  },
+  "severity": {
+    "P0": "Blocks the release: data loss or exposure, broken core flow, security hole",
+    "P1": "Major: a main feature fails or misleads, no workaround",
+    "P2": "Noticeable: wrong but with a workaround, degraded quality",
+    "P3": "Cosmetic or minor inconsistency"
+  },
+  "evidence_kinds": [
+    "code",
+    "command",
+    "snapshot"
+  ],
+  "domains": [
+    {
+      "id": "correctness",
+      "title": "Correctness",
+      "lead_notes": "A finding counts only if you can name the input or state that breaks it. Downgrade guesses to P3 or reject them; a crash on a main path or silent data corruption is P0."
+    },
+    {
+      "id": "security",
+      "title": "Security",
+      "lead_notes": "Exploitability decides severity: reachable by an unauthenticated or low-privilege user with real impact is P0 or P1. A pattern that looks risky but is unreachable is P3."
+    },
+    {
+      "id": "tests",
+      "title": "Tests",
+      "lead_notes": "Judge tests by what they would catch, not by line coverage. A missing test on changed critical logic is P1; a weak assertion on a minor path is P3."
+    },
+    {
+      "id": "maintainability",
+      "title": "Maintainability",
+      "lead_notes": "Rarely above P2. Prefer concrete costs (a future bug, a confusing API) over taste; reject style remarks the repo linter already decides."
+    }
+  ],
+  "specialists": [
+    {
+      "id": "cor-logic",
+      "domain": "correctness",
+      "code": "LOG",
+      "title": "Logic and edge cases",
+      "body": "Read each changed hunk with its surrounding function, then its callers.\n- Look for off-by-one errors, inverted conditions, null or empty inputs, unhandled error paths, wrong defaults and swallowed exceptions.\n- Check that every branch the diff adds or edits still returns what its callers expect (type, shape, ordering).\n- Trace one concrete input through the new code and write down the value at each step; a bug is only reported with the failing input.\n- Prove a finding with `file:line` of the faulty line and, when possible, a command that reproduces it (a failing test, a REPL call).\n- A `pass` needs the lines you read and the edge cases you walked, not a general impression."
+    },
+    {
+      "id": "cor-data",
+      "domain": "correctness",
+      "code": "DAT",
+      "title": "Data, migrations and contracts",
+      "body": "Focus on what outlives a deploy: schemas, stored data and public interfaces.\n- Migrations: is it reversible, safe on a large table, safe while old code still runs, and does it backfill existing rows?\n- Changed API, event or config shapes: find every consumer with a search and verify each still works; cite them as `file:line`.\n- Serialization, date and number handling, currency rounding, and transaction boundaries around multi-step writes.\n- Prove with the search command you ran (put it in `ref`, its output in `excerpt`) and the `file:line` of the consumer that breaks.\n- A removed or renamed field with a surviving reader is at least P1."
+    },
+    {
+      "id": "sec-vuln",
+      "domain": "security",
+      "code": "SEC",
+      "title": "Secrets, authentication and authorization",
+      "body": "Review what the change exposes and who can reach it.\n- Hard-coded keys, tokens, passwords or private URLs, including in tests, fixtures, config and committed `.env` files.\n- New or changed endpoints and handlers: is authentication required, and is the permission checked on the object, not only on the route?\n- Logs, error messages and responses that leak secrets, personal data or internals.\n- Prove with `file:line` of the secret or the unguarded handler; for secrets also run a scan command (for example `git diff origin/main... | grep -nEi \"key|secret|token|password\"`) and keep its output.\n- Never print a full secret in the report: show its first four characters."
+    },
+    {
+      "id": "sec-input",
+      "domain": "security",
+      "code": "INP",
+      "title": "Input handling and injection",
+      "body": "Follow every value that comes from outside (request, file, env, third-party API) to where it is used.\n- Injection: SQL, shell, template, path traversal, SSRF, unsafe deserialization, `eval`, and HTML output without escaping.\n- Missing or client-only validation: size, type, range and format must be enforced where the data enters the server.\n- Open redirects, unrestricted file uploads, and regular expressions open to catastrophic backtracking.\n- Prove by naming the source line, the sink line and the path between them (`file:line` for each); a payload that would trigger it makes the finding firm.\n- If a framework layer already sanitizes the value, cite that layer and mark the cell `pass`."
+    },
+    {
+      "id": "tst-coverage",
+      "domain": "tests",
+      "code": "COV",
+      "title": "Coverage of the change",
+      "body": "Decide whether the change is protected by tests, not whether lines are executed.\n- For each new or modified behavior, find the test that fails if that behavior breaks; cite its `file:line`.\n- Look for untested branches: error paths, boundaries, permissions and the case the PR description calls out.\n- Bug-fix PRs must contain a test that fails without the fix; confirm by reading it, or by running it against the old code.\n- Run the project test command on the changed files and keep the summary line as `excerpt` (put the command in `ref`).\n- Missing tests on changed critical logic is P1; on cosmetic code, P3."
+    },
+    {
+      "id": "tst-quality",
+      "domain": "tests",
+      "code": "QLT",
+      "title": "Quality of the tests",
+      "body": "Read the tests added or changed in the PR as if they were production code.\n- Assertions that cannot fail: no assertion, `expect(true)`, snapshots regenerated blindly, or mocks that return what the test expects.\n- Flaky patterns: real clocks, sleeps, network calls, shared state between tests, and dependence on test order.\n- Tests that lock in the implementation (calls on private helpers) instead of behavior.\n- Prove with `file:line` of the weak assertion, and say what bug it would let through; run the test twice with the project command when you suspect flakiness.\n- A test deleted or skipped in the PR needs a stated reason; otherwise report it."
+    },
+    {
+      "id": "mnt-readability",
+      "domain": "maintainability",
+      "code": "RDB",
+      "title": "Readability and design",
+      "body": "Judge whether the next developer can change this code safely.\n- Functions doing several jobs, deep nesting, long parameter lists, duplicated logic, and names that lie about behavior.\n- New abstractions with a single user, or a copy of something the repo already has: search the repo and cite the existing helper as `file:line`.\n- Comments that explain what the code does instead of why, and comments that no longer match the code.\n- Prove with `file:line` and one sentence on the concrete future cost; skip anything the repo formatter or linter already enforces.\n- Report at most P2, except when the structure makes a real bug likely."
+    },
+    {
+      "id": "mnt-deps",
+      "domain": "maintainability",
+      "code": "DEP",
+      "title": "Dependencies, configuration and docs",
+      "body": "Check what the change adds to the project's long-term weight.\n- New dependencies: is it needed, maintained, licensed compatibly, and not already covered by the standard library or an installed package?\n- Lockfile and manifest must agree; pinned versus ranged versions must follow the repo convention.\n- New config keys and environment variables must have defaults and be documented where the repo documents them.\n- Public behavior changes need matching docs, changelog or migration notes.\n- Prove with the manifest `file:line` and the command that shows the dependency tree or the missing doc (`ref` and `excerpt`)."
+    }
+  ],
+  "checks": [
+    {
+      "id": "cor.compiles",
+      "specialist": "cor-logic",
+      "applies": [
+        "source",
+        "test"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "quick",
+      "proof": [
+        "command"
+      ],
+      "title": "The file builds or type-checks with the project command and the output shows no error"
+    },
+    {
+      "id": "cor.logic.edges",
+      "specialist": "cor-logic",
+      "applies": [
+        "source"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "Every edited branch handles empty, null and boundary inputs without a wrong result"
+    },
+    {
+      "id": "cor.logic.errors",
+      "specialist": "cor-logic",
+      "applies": [
+        "source"
+      ],
+      "depth": "standard",
+      "title": "Every error path in the changed code is handled or propagated, none is silently swallowed"
+    },
+    {
+      "id": "cor.group.coherent",
+      "specialist": "cor-logic",
+      "applies": [
+        "group"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "The files of the concern work together end to end: producers and consumers agree on names and shapes"
+    },
+    {
+      "id": "cor.data.migration",
+      "specialist": "cor-data",
+      "applies": [
+        "migration"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "The migration is reversible, safe on existing rows and compatible with the code still running during deploy"
+    },
+    {
+      "id": "cor.data.contract",
+      "specialist": "cor-data",
+      "applies": [
+        "source",
+        "config"
+      ],
+      "when": [
+        "callers"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "Every caller of a changed signature, field or payload still works with the new shape"
+    },
+    {
+      "id": "sec.secrets",
+      "specialist": "sec-vuln",
+      "applies": [
+        "source",
+        "test",
+        "config",
+        "migration",
+        "doc"
+      ],
+      "depth": "quick",
+      "proof": [
+        "command"
+      ],
+      "title": "The file contains no secret, token, private key or credentialed URL"
+    },
+    {
+      "id": "sec.authz",
+      "specialist": "sec-vuln",
+      "applies": [
+        "source"
+      ],
+      "when": [
+        "critical"
+      ],
+      "depth": "quick",
+      "proof": [
+        "code"
+      ],
+      "title": "Every reachable entry point checks authentication and per-object permission before acting"
+    },
+    {
+      "id": "sec.leaks",
+      "specialist": "sec-vuln",
+      "applies": [
+        "source"
+      ],
+      "depth": "standard",
+      "title": "Logs, errors and responses expose no secret, personal data or internal detail"
+    },
+    {
+      "id": "sec.input.validation",
+      "specialist": "sec-input",
+      "applies": [
+        "source"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "External input is validated for type, size and range on the server before use"
+    },
+    {
+      "id": "sec.input.injection",
+      "specialist": "sec-input",
+      "applies": [
+        "source",
+        "migration"
+      ],
+      "when": [
+        "critical"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "No external value reaches a query, shell, template, file path or URL fetch without parameterization or escaping"
+    },
+    {
+      "id": "tst.coverage.new",
+      "specialist": "tst-coverage",
+      "applies": [
+        "source"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "Each new or changed behavior has a test that fails if the behavior breaks"
+    },
+    {
+      "id": "tst.coverage.run",
+      "specialist": "tst-coverage",
+      "applies": [
+        "test"
+      ],
+      "depth": "standard",
+      "proof": [
+        "command"
+      ],
+      "title": "The tests in the file pass when run with the project test command"
+    },
+    {
+      "id": "tst.group.plan",
+      "specialist": "tst-coverage",
+      "applies": [
+        "group"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "The concern is covered by at least one test that crosses its files, not only by unit tests"
+    },
+    {
+      "id": "tst.quality.assert",
+      "specialist": "tst-quality",
+      "applies": [
+        "test"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "Every test asserts an observable behavior and would fail if that behavior broke"
+    },
+    {
+      "id": "tst.quality.flaky",
+      "specialist": "tst-quality",
+      "applies": [
+        "test"
+      ],
+      "depth": "exhaustive",
+      "proof": [
+        "command"
+      ],
+      "title": "The tests give the same result on two consecutive runs and do not depend on clock, network or order"
+    },
+    {
+      "id": "mnt.readability",
+      "specialist": "mnt-readability",
+      "applies": [
+        "source"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "title": "Each changed function does one job and a new reader can follow it without the author"
+    },
+    {
+      "id": "mnt.naming",
+      "specialist": "mnt-readability",
+      "applies": [
+        "source",
+        "test"
+      ],
+      "depth": "exhaustive",
+      "title": "Names of new identifiers match what they hold or do and follow the repo conventions"
+    },
+    {
+      "id": "mnt.dead-code",
+      "specialist": "mnt-readability",
+      "applies": [
+        "source"
+      ],
+      "depth": "exhaustive",
+      "proof": [
+        "command"
+      ],
+      "title": "The change leaves no unused function, import, flag or commented-out block"
+    },
+    {
+      "id": "mnt.deps.new",
+      "specialist": "mnt-deps",
+      "applies": [
+        "config"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "Each added dependency is needed, maintained, compatibly licensed and consistent with the lockfile"
+    },
+    {
+      "id": "mnt.docs",
+      "specialist": "mnt-deps",
+      "applies": [
+        "doc",
+        "config"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "Public behavior, config keys and migration steps changed by the PR are documented"
+    }
+  ],
+  "controller_notes": "Replay every finding yourself: re-read the cited `file:line` in the diff, rerun the cited command and compare its output to the excerpt. Reject a finding whose line does not show the problem or whose command does not reproduce it. Merge findings with the same root cause across domains and recalibrate severities with the domain lead notes.",
+  "guardrails_extra": [
+    "Never push, never comment on the PR, never modify the reviewed code: the crew only reads and reports."
+  ],
+  "output": {
+    "format": "pdf",
+    "dir": "downloads"
+  }
+}

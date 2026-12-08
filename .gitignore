@@ -2,3 +2,4 @@ agensi/
 node_modules/
 tests/.tmp/
 .DS_Store
+docs/superpowers/

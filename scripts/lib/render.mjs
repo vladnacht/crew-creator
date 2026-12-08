@@ -57,6 +57,7 @@ function run(nodes, scope) {
     }
     if (n.type === 'if') return run(truthy(lookup(n.expr, scope, n.line)) ? n.yes : n.no, scope);
     const list = lookup(n.expr, scope, n.line);
+    if (!Array.isArray(list)) fail(`#each ${n.expr} is not a list`, n.line);
     return list.map((item, i) =>
       run(n.kids, { ...scope, [n.as]: item, '@index': i, '@last': i === list.length - 1 })).join('');
   }).join('');

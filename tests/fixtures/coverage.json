@@ -1,0 +1,12 @@
+{
+  "generated_at": "2026-12-08T00:00:00Z",
+  "totals": { "cells": 40, "pass": 30, "fail": 4, "na": 2, "blocked": 2, "empty": 2 },
+  "by_domain": {
+    "correctness": { "cells": 12, "pass": 9, "fail": 2, "na": 1, "blocked": 0, "empty": 0 },
+    "security": { "cells": 10, "pass": 8, "fail": 1, "na": 0, "blocked": 1, "empty": 0 },
+    "tests": { "cells": 10, "pass": 8, "fail": 1, "na": 1, "blocked": 0, "empty": 0 },
+    "maintainability": { "cells": 8, "pass": 5, "fail": 0, "na": 0, "blocked": 1, "empty": 2 }
+  },
+  "by_agent": {},
+  "cells": []
+}

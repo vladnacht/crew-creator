@@ -1,0 +1,19 @@
+{
+  "name": "crew-creator",
+  "owner": {
+    "name": "Kamal NASSIROU",
+    "email": "vladnacht@gmail.com"
+  },
+  "metadata": {
+    "description": "Marketplace for the crew-creator plugin",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "crew-creator",
+      "source": "./",
+      "description": "Generates a multi-agent crew plugin from a crew.json spec, with provable coverage.",
+      "version": "0.1.0"
+    }
+  ]
+}

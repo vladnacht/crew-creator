@@ -1,0 +1,14 @@
+{
+  "run_id": "r1",
+  "project": "demo",
+  "summary": "2 issues in 2 files",
+  "issues": [
+    { "id": "PR-001", "severity": "P0", "status": "confirmed", "title": "SQL built from <user> input", "units": ["src-a"], "cells": 3,
+      "evidence": [{ "kind": "code", "ref": "src/a.ts:12" }], "repro": ["Call q(\"x'\")", "Read the query"], "expected": "parameterized", "actual": "concatenated",
+      "cause": "src/a.ts:12", "verification": "replayed", "retest": "node q.js", "suggestion": "use placeholders" },
+    { "id": "PR-002", "severity": "P2", "status": "plausible", "title": "Unused import", "units": ["src-a", "test-a"], "cells": 1,
+      "evidence": [], "repro": ["grep import"], "expected": "no unused import", "actual": "one unused import" }
+  ],
+  "systemic": [{ "title": "No input validation anywhere", "merged_from": ["PR-001"] }],
+  "not_covered": [{ "area": "Migrations", "reason": "no DB in CI", "todo": "run against staging" }]
+}

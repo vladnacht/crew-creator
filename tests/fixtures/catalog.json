@@ -1,0 +1,411 @@
+{
+  "name": "pr-review",
+  "run_dir": ".pr-review",
+  "unit": {
+    "singular": "changed file",
+    "plural": "changed files",
+    "kinds": [
+      "source",
+      "test",
+      "config",
+      "migration",
+      "doc"
+    ],
+    "required": [
+      "path",
+      "lang"
+    ],
+    "fields": {
+      "path": "repo-relative path",
+      "lang": "language",
+      "hunks": "number of hunks",
+      "callers": "ids of units that import it"
+    },
+    "critical_when": "touches auth, payments, secrets or migrations, or is imported by more than 5 units",
+    "groups": {
+      "singular": "concern",
+      "plural": "concerns",
+      "hint": "files that change together for one reason"
+    },
+    "discover": {
+      "command": "git diff --name-only $(git merge-base origin/main HEAD)...HEAD",
+      "notes": "One line per changed file. Also list new migrations under db/ or migrations/ even if the diff does not show them, and classify each file by kind."
+    }
+  },
+  "dimensions": {
+    "lang": {
+      "from": "field",
+      "field": "lang",
+      "default": "unknown"
+    }
+  },
+  "depths": {
+    "quick": {
+      "critical_only": true,
+      "baseline": [
+        "cor.compiles",
+        "sec.secrets"
+      ]
+    },
+    "standard": {
+      "critical_only": false
+    },
+    "exhaustive": {
+      "critical_only": false,
+      "extra": [
+        "mnt.naming",
+        "mnt.dead-code"
+      ]
+    }
+  },
+  "severity": {
+    "P0": "Blocks the release: data loss or exposure, broken core flow, security hole",
+    "P1": "Major: a main feature fails or misleads, no workaround",
+    "P2": "Noticeable: wrong but with a workaround, degraded quality",
+    "P3": "Cosmetic or minor inconsistency"
+  },
+  "evidence_kinds": [
+    "code",
+    "command",
+    "snapshot"
+  ],
+  "domains": {
+    "correctness": {
+      "title": "Correctness",
+      "lead": "pr-review-lead-correctness"
+    },
+    "security": {
+      "title": "Security",
+      "lead": "pr-review-lead-security"
+    },
+    "tests": {
+      "title": "Tests",
+      "lead": "pr-review-lead-tests"
+    },
+    "maintainability": {
+      "title": "Maintainability",
+      "lead": "pr-review-lead-maintainability"
+    }
+  },
+  "specialists": {
+    "pr-review-cor-logic": {
+      "domain": "correctness",
+      "code": "LOG",
+      "title": "Logic and edge cases"
+    },
+    "pr-review-cor-data": {
+      "domain": "correctness",
+      "code": "DAT",
+      "title": "Data, migrations and contracts"
+    },
+    "pr-review-sec-vuln": {
+      "domain": "security",
+      "code": "SEC",
+      "title": "Secrets, authentication and authorization"
+    },
+    "pr-review-sec-input": {
+      "domain": "security",
+      "code": "INP",
+      "title": "Input handling and injection"
+    },
+    "pr-review-tst-coverage": {
+      "domain": "tests",
+      "code": "COV",
+      "title": "Coverage of the change"
+    },
+    "pr-review-tst-quality": {
+      "domain": "tests",
+      "code": "QLT",
+      "title": "Quality of the tests"
+    },
+    "pr-review-mnt-readability": {
+      "domain": "maintainability",
+      "code": "RDB",
+      "title": "Readability and design"
+    },
+    "pr-review-mnt-deps": {
+      "domain": "maintainability",
+      "code": "DEP",
+      "title": "Dependencies, configuration and docs"
+    }
+  },
+  "checks": [
+    {
+      "id": "cor.compiles",
+      "specialist": "pr-review-cor-logic",
+      "applies": [
+        "source",
+        "test"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "quick",
+      "proof": [
+        "command"
+      ],
+      "title": "The file builds or type-checks with the project command and the output shows no error"
+    },
+    {
+      "id": "cor.logic.edges",
+      "specialist": "pr-review-cor-logic",
+      "applies": [
+        "source"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "Every edited branch handles empty, null and boundary inputs without a wrong result"
+    },
+    {
+      "id": "cor.logic.errors",
+      "specialist": "pr-review-cor-logic",
+      "applies": [
+        "source"
+      ],
+      "depth": "standard",
+      "title": "Every error path in the changed code is handled or propagated, none is silently swallowed"
+    },
+    {
+      "id": "cor.group.coherent",
+      "specialist": "pr-review-cor-logic",
+      "applies": [
+        "group"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "The files of the concern work together end to end: producers and consumers agree on names and shapes"
+    },
+    {
+      "id": "cor.data.migration",
+      "specialist": "pr-review-cor-data",
+      "applies": [
+        "migration"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "The migration is reversible, safe on existing rows and compatible with the code still running during deploy"
+    },
+    {
+      "id": "cor.data.contract",
+      "specialist": "pr-review-cor-data",
+      "applies": [
+        "source",
+        "config"
+      ],
+      "when": [
+        "callers"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "Every caller of a changed signature, field or payload still works with the new shape"
+    },
+    {
+      "id": "sec.secrets",
+      "specialist": "pr-review-sec-vuln",
+      "applies": [
+        "source",
+        "test",
+        "config",
+        "migration",
+        "doc"
+      ],
+      "depth": "quick",
+      "proof": [
+        "command"
+      ],
+      "title": "The file contains no secret, token, private key or credentialed URL"
+    },
+    {
+      "id": "sec.authz",
+      "specialist": "pr-review-sec-vuln",
+      "applies": [
+        "source"
+      ],
+      "when": [
+        "critical"
+      ],
+      "depth": "quick",
+      "proof": [
+        "code"
+      ],
+      "title": "Every reachable entry point checks authentication and per-object permission before acting"
+    },
+    {
+      "id": "sec.leaks",
+      "specialist": "pr-review-sec-vuln",
+      "applies": [
+        "source"
+      ],
+      "depth": "standard",
+      "title": "Logs, errors and responses expose no secret, personal data or internal detail"
+    },
+    {
+      "id": "sec.input.validation",
+      "specialist": "pr-review-sec-input",
+      "applies": [
+        "source"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "External input is validated for type, size and range on the server before use"
+    },
+    {
+      "id": "sec.input.injection",
+      "specialist": "pr-review-sec-input",
+      "applies": [
+        "source",
+        "migration"
+      ],
+      "when": [
+        "critical"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "No external value reaches a query, shell, template, file path or URL fetch without parameterization or escaping"
+    },
+    {
+      "id": "tst.coverage.new",
+      "specialist": "pr-review-tst-coverage",
+      "applies": [
+        "source"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "Each new or changed behavior has a test that fails if the behavior breaks"
+    },
+    {
+      "id": "tst.coverage.run",
+      "specialist": "pr-review-tst-coverage",
+      "applies": [
+        "test"
+      ],
+      "depth": "standard",
+      "proof": [
+        "command"
+      ],
+      "title": "The tests in the file pass when run with the project test command"
+    },
+    {
+      "id": "tst.group.plan",
+      "specialist": "pr-review-tst-coverage",
+      "applies": [
+        "group"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "The concern is covered by at least one test that crosses its files, not only by unit tests"
+    },
+    {
+      "id": "tst.quality.assert",
+      "specialist": "pr-review-tst-quality",
+      "applies": [
+        "test"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "Every test asserts an observable behavior and would fail if that behavior broke"
+    },
+    {
+      "id": "tst.quality.flaky",
+      "specialist": "pr-review-tst-quality",
+      "applies": [
+        "test"
+      ],
+      "depth": "exhaustive",
+      "proof": [
+        "command"
+      ],
+      "title": "The tests give the same result on two consecutive runs and do not depend on clock, network or order"
+    },
+    {
+      "id": "mnt.readability",
+      "specialist": "pr-review-mnt-readability",
+      "applies": [
+        "source"
+      ],
+      "per": [
+        "lang"
+      ],
+      "depth": "standard",
+      "title": "Each changed function does one job and a new reader can follow it without the author"
+    },
+    {
+      "id": "mnt.naming",
+      "specialist": "pr-review-mnt-readability",
+      "applies": [
+        "source",
+        "test"
+      ],
+      "depth": "exhaustive",
+      "title": "Names of new identifiers match what they hold or do and follow the repo conventions"
+    },
+    {
+      "id": "mnt.dead-code",
+      "specialist": "pr-review-mnt-readability",
+      "applies": [
+        "source"
+      ],
+      "depth": "exhaustive",
+      "proof": [
+        "command"
+      ],
+      "title": "The change leaves no unused function, import, flag or commented-out block"
+    },
+    {
+      "id": "mnt.deps.new",
+      "specialist": "pr-review-mnt-deps",
+      "applies": [
+        "config"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code",
+        "command"
+      ],
+      "title": "Each added dependency is needed, maintained, compatibly licensed and consistent with the lockfile"
+    },
+    {
+      "id": "mnt.docs",
+      "specialist": "pr-review-mnt-deps",
+      "applies": [
+        "doc",
+        "config"
+      ],
+      "depth": "standard",
+      "proof": [
+        "code"
+      ],
+      "title": "Public behavior, config keys and migration steps changed by the PR are documented"
+    }
+  ]
+}
