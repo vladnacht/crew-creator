@@ -1,0 +1,9 @@
+{
+  "name": "crew-creator",
+  "version": "0.1.0",
+  "description": "Generates a multi-agent crew plugin from a crew.json spec, with provable coverage.",
+  "author": { "name": "Kamal NASSIROU", "email": "vladnacht@gmail.com" },
+  "homepage": "https://github.com/vladnacht/crew-creator",
+  "repository": "https://github.com/vladnacht/crew-creator",
+  "keywords": ["subagents", "orchestration", "generator", "qa", "review", "crew"]
+}
