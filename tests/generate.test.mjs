@@ -26,6 +26,8 @@ const OUT = tmpDir('example');
 const RUN = generate(EXAMPLE, OUT);
 const SPECIALISTS = ['cor-logic', 'cor-data', 'sec-vuln', 'sec-input', 'tst-coverage', 'tst-quality', 'mnt-readability', 'mnt-deps'].map(s => `pr-review-${s}`);
 const DOMAINS = ['correctness', 'security', 'tests', 'maintainability'];
+const KINDS = ['source', 'test', 'config', 'migration', 'doc'];
+const selftest = dir => spawnSync(process.execPath, [path.join(dir, 'tests', 'selftest.mjs')], { encoding: 'utf8' });
 
 test('generate writes every file and prints them with a summary line', () => {
   assert.equal(RUN.code, 0, RUN.err);
@@ -39,6 +41,8 @@ test('generate writes every file and prints them with a summary line', () => {
     ...['checks.json', 'unit-graph.md', 'lead-protocol.md', 'specialist-protocol.md', 'report-contract.md', 'run-layout.md', 'guardrails.md'].map(f => `references/${f}`),
     'scripts/crew.mjs', 'scripts/report.mjs', 'scripts/lib/browser.mjs', 'scripts/doctor.mjs',
     'SKILL.md', 'README.md', 'LICENSE', 'package.json', '.claude-plugin/plugin.json', 'crew.json',
+    'tests/selftest.mjs', 'tests/fixture/unit-graph.json', 'tests/fixture/discovery.txt',
+    ...KINDS.map(k => `tests/fixture/project/${k}-sample.txt`),
   ];
   for (const f of expected) assert.ok(fs.existsSync(path.join(OUT, f)), f);
   assert.equal(fs.readdirSync(path.join(OUT, 'agents')).length, 4 + DOMAINS.length + SPECIALISTS.length);
@@ -180,4 +184,47 @@ test('every agent description is a JSON string, even with quotes and backslashes
     'PR "Review" \\ Crew specialist (Correct "ness" \\ x): Logic "edge" \\ cases. Launched by pr-review-lead-correctness with a batch of cells.');
   assert.match(description('pr-review-lead-correctness.md'), /^PR "Review" \\ Crew domain lead for Correct "ness" \\ x: /);
   assert.match(description('pr-review-mapper.md'), /^PR "Review" \\ Crew mapper: /);
+});
+
+test('the fixture has one unit per kind, a group, and a discovery without orphan', () => {
+  const g = JSON.parse(read(OUT, 'tests/fixture/unit-graph.json'));
+  assert.deepEqual(g.units.map(u => u.id), KINDS.map(k => `${k}-1`));
+  assert.deepEqual(g.units[0], { id: 'source-1', kind: 'source', title: 'Sample source', source: ['source-sample.txt:1'], path: 'source-sample.txt', lang: 'unknown', critical: true });
+  assert.deepEqual(g.groups, [{ id: 'group-1', title: 'Sample group', steps: ['source-1', 'test-1'] }]);
+  assert.equal(read(OUT, 'tests/fixture/discovery.txt'), KINDS.map(k => `${k}-sample.txt`).join('\n') + '\n');
+  assert.equal(read(OUT, 'tests/fixture/project/doc-sample.txt').trim().split('\n').length, 10);
+});
+
+test('the generated selftest passes on the example crew', () => {
+  const dir = tmpDir('selftest');
+  assert.equal(generate(EXAMPLE, dir).code, 0);
+  const r = selftest(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!r.stdout.includes('✗'), r.stdout);
+  assert.match(r.stdout, /✓ .*dangling evidence/);
+});
+
+test('a crew without groups or dimensions gets a fixture and a passing selftest', () => {
+  const dir = tmpDir('mini');
+  const spec = {
+    name: 'mini', run_dir: '.mini',
+    unit: { singular: 'page', plural: 'pages', kinds: ['page', 'api'], required: ['path', 'route'], fields: { path: 'file', route: 'url' }, discover: { command: 'ls' } },
+    domains: [{ id: 'ui', title: 'UI' }],
+    specialists: [{ id: 'ui-look', domain: 'ui', code: 'LOK', title: 'Look' }],
+    checks: [
+      { id: 'ui.shot', specialist: 'ui-look', applies: ['page'], depth: 'standard', proof: ['snapshot'], title: 'Looks right' },
+      { id: 'ui.cmd', specialist: 'ui-look', applies: ['api'], depth: 'quick', proof: ['command'], title: 'Responds' },
+      { id: 'ui.free', specialist: 'ui-look', applies: ['page', 'api'], depth: 'standard', title: 'Reads well' },
+    ],
+  };
+  fs.writeFileSync(path.join(dir, 'crew.json'), JSON.stringify(spec));
+  const out = path.join(dir, 'crew');
+  const gen = generate(path.join(dir, 'crew.json'), out);
+  assert.equal(gen.code, 0, gen.err);
+  const g = JSON.parse(read(out, 'tests/fixture/unit-graph.json'));
+  assert.ok(!('groups' in g));
+  assert.deepEqual(g.units[1], { id: 'api-1', kind: 'api', title: 'Sample api', source: ['api-sample.txt:1'], path: 'api-sample.txt', route: 'sample' });
+  const r = selftest(out);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!r.stdout.includes('✗'), r.stdout);
 });

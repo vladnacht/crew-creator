@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { loadSpec } from './lib/spec.mjs';
 import { render } from './lib/render.mjs';
 import { buildCatalog, buildContext, packageJson, pluginJson } from './lib/catalog.mjs';
+import { writeFixture } from './lib/fixture.mjs';
 
 const TEMPLATES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates');
 const USAGE = 'usage: node scripts/generate.mjs <crew.json> --out <dir>\n       node scripts/generate.mjs --check <crew.json>';
@@ -58,11 +59,14 @@ for (const domain of ctx.domains) {
 }
 for (const ref of ['unit-graph', 'lead-protocol', 'specialist-protocol', 'report-contract', 'run-layout', 'guardrails'])
   write(`references/${ref}.md`, tpl(`references/${ref}.md`));
-write('references/checks.json', json(buildCatalog(spec)));
+const catalog = buildCatalog(spec);
+write('references/checks.json', json(catalog));
 for (const f of ['SKILL.md', 'README.md', 'LICENSE']) write(f, tpl(f));
 write('package.json', json(packageJson(spec)));
 write('.claude-plugin/plugin.json', json(pluginJson(spec)));
 write('crew.json', fs.readFileSync(file, 'utf8'));
+write('tests/selftest.mjs', tpl('tests/selftest.mjs'));
+for (const f of writeFixture(spec, catalog, dir)) { written.push(f); console.log(f); }
 
 // the engine is copied verbatim
 const copy = (rel) => {
