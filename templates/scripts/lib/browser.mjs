@@ -1,4 +1,4 @@
-// Finds a usable Playwright + Chromium for sweep.mjs and doctor.mjs.
+// Finds a usable Playwright + Chromium for report.mjs and doctor.mjs.
 // Order: the tested project's Playwright, the crew's own node_modules
 // (directly or nested under @playwright/cli), then a global @playwright/cli.
 // For each, the bundled Chromium, then installed Chrome / Edge (the bundled
