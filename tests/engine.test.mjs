@@ -129,3 +129,17 @@ test('discovery: a directory prefix, a path field or out_of_scope covers a line;
   assert.equal(r.code, 1);
   assert.deepEqual(lines(r.out).filter(l => l.startsWith('[')).map(l => l.split(' ')[1]), ['src/li', 'README.md']);
 });
+
+test('discovery: ./-prefixed lines, skips and out_of_scope items match unit sources without the prefix', () => {
+  const dir = tmpDir('dot');
+  const g = validGraph();
+  g.out_of_scope = [{ item: './vendor/x.js', reason: 'third-party code' }];
+  const graph = writeGraph(dir, g);
+  const disc = path.join(dir, 'discovery.txt');
+  fs.writeFileSync(disc, './src/a.ts\n./tests/a.test.ts\nvendor/x.js\n./gen/out.js\n./orphan.ts\n');
+  fs.writeFileSync(path.join(dir, 'discovery-skipped.txt'), 'gen/out.js\tgenerated file\n');
+  const r = engine(['graph-check', graph, '--discovery', disc]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(lines(r.out).filter(l => l.startsWith('[')),
+    ['[6] orphan.ts is not the source of any unit (add it, or list it in discovery-skipped.txt with a reason)']);
+});

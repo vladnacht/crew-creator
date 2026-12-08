@@ -104,13 +104,14 @@ function discoveryIssues(g, file, graphFile) {
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { fail(`cannot read ${file}: ${e.message}`); }
   const units = asList(g.units).filter(u => u?.id);
   const sources = units.flatMap(u => asList(u.source).map(fileOf));
-  const fieldValues = new Set(units.flatMap(u => REQUIRED.flatMap(k => asList(u[k]).map(String))));
+  const fieldValues = new Set(units.flatMap(u => REQUIRED.flatMap(k => asList(u[k]).map(v => fileOf(String(v).trim())))));
   const skippedFile = path.join(path.dirname(graphFile), 'discovery-skipped.txt');
   const skipped = new Set(fs.existsSync(skippedFile) ? fs.readFileSync(skippedFile, 'utf8').split('\n')
-    .map(l => l.split('\t')).filter(([, reason]) => (reason ?? '').trim().length >= 5).map(([item]) => item.trim()) : []);
-  const outOfScope = new Set(asList(g.out_of_scope).map(o => String(o?.item ?? '').trim()));
+    .map(l => l.split('\t')).filter(([, reason]) => (reason ?? '').trim().length >= 5).map(([item]) => fileOf(item.trim())) : []);
+  const outOfScope = new Set(asList(g.out_of_scope).map(o => fileOf(String(o?.item ?? '').trim())));
   const covered = l => sources.some(s => s === l || s.startsWith(l + '/')) || fieldValues.has(l) || skipped.has(l) || outOfScope.has(l);
-  return text.split('\n').map(l => l.trim()).filter(l => l && !covered(l))
+  // lines, sources, skips and out_of_scope items all go through fileOf so `./src/a.ts` matches `src/a.ts:1`
+  return text.split('\n').map(l => fileOf(l.trim())).filter(l => l && !covered(l))
     .map(l => ({ rule: 6, msg: `${l} is not the source of any unit (add it, or list it in discovery-skipped.txt with a reason)` }));
 }
 
