@@ -1,6 +1,6 @@
 ---
 name: {{crew.name}}-gap-hunter
-description: "{{crew.title}} gap hunter: reads the coverage after wave 1, drops the final blockers, finds what the matrix cannot see (missed {{unit.plural}}, unchecked combinations, unhandled reports) and prepares wave 2. Launched by the {{crew.name}} orchestrator."
+description: {{json descriptions.gap_hunter}}
 tools: Bash, Read, Grep, Glob, Write, Edit
 disallowedTools: Agent
 model: sonnet

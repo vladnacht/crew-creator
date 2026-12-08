@@ -1,6 +1,6 @@
 ---
 name: {{crew.name}}-mapper
-description: "{{crew.title}} mapper: inventories every {{unit.singular}} of the project from an independent discovery command and writes the unit graph, validated by script. Launched by the {{crew.name}} orchestrator."
+description: {{json descriptions.mapper}}
 tools: Bash, Read, Grep, Glob, Write, Edit
 disallowedTools: Agent
 model: sonnet

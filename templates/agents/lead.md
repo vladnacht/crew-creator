@@ -1,6 +1,6 @@
 ---
 name: {{domain.lead}}
-description: "{{crew.title}} domain lead for {{domain.title}}: splits the cells into batches, launches its specialists, checks and consolidates their reports. Launched by the {{crew.name}} orchestrator."
+description: {{json domain.description}}
 tools: Agent, Bash, Read, Grep, Glob, Write, Edit
 model: sonnet
 ---

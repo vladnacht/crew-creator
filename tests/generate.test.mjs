@@ -164,3 +164,20 @@ test('generate reports spec errors and exits 1', () => {
   assert.equal(r.code, 1);
   assert.match(r.err, /✗ .*nope/);
 });
+
+test('every agent description is a JSON string, even with quotes and backslashes in the spec', () => {
+  const dir = tmpDir('quotes');
+  const spec = JSON.parse(read(ROOT, 'examples/pr-review/crew.json'));
+  spec.title = 'PR "Review" \\ Crew';
+  spec.domains[0].title = 'Correct "ness" \\ x';
+  spec.specialists[0].title = 'Logic "edge" \\ cases';
+  fs.writeFileSync(path.join(dir, 'crew.json'), JSON.stringify(spec));
+  const out = path.join(dir, 'crew');
+  assert.equal(generate(path.join(dir, 'crew.json'), out).code, 0);
+  const description = f => JSON.parse(/^description: (.*)$/m.exec(read(out, `agents/${f}`))[1]);
+  for (const f of fs.readdirSync(path.join(out, 'agents'))) assert.equal(typeof description(f), 'string', f);
+  assert.equal(description('pr-review-cor-logic.md'),
+    'PR "Review" \\ Crew specialist (Correct "ness" \\ x): Logic "edge" \\ cases. Launched by pr-review-lead-correctness with a batch of cells.');
+  assert.match(description('pr-review-lead-correctness.md'), /^PR "Review" \\ Crew domain lead for Correct "ness" \\ x: /);
+  assert.match(description('pr-review-mapper.md'), /^PR "Review" \\ Crew mapper: /);
+});

@@ -49,10 +49,18 @@ export function buildContext(spec) {
   const required = new Set(u.required ?? []);
   const checksOf = (id) => spec.checks.filter((c) => c.specialist === id)
     .map((c) => ({ id: c.id, title: c.title, depth: c.depth, applies: c.applies ?? [], per: c.per ?? [], when: c.when ?? [], proof: c.proof ?? [] }));
+  // frontmatter descriptions are emitted with {{json …}}: free spec text may hold quotes or backslashes
+  const title = spec.title ?? spec.name;
+  const byOrch = `Launched by the ${spec.name} orchestrator.`;
   return {
+    descriptions: {
+      mapper: `${title} mapper: inventories every ${u.singular} of the project from an independent discovery command and writes the unit graph, validated by script. ${byOrch}`,
+      gap_hunter: `${title} gap hunter: reads the coverage after wave 1, drops the final blockers, finds what the matrix cannot see (missed ${u.plural}, unchecked combinations, unhandled reports) and prepares wave 2. ${byOrch}`,
+      controller: `${title} controller: checks every problem raised by the domain leads itself, rejects what is not proven, merges by cause across domains, recalibrates severities and writes the final result with the coverage. ${byOrch}`,
+    },
     crew: {
       name: spec.name,
-      title: spec.title ?? spec.name,
+      title,
       description: spec.description ?? '',
       author: spec.author?.name ?? '',
       run_dir: spec.run_dir,
@@ -83,8 +91,10 @@ export function buildContext(spec) {
       upper: d.id.toUpperCase(),
       lead_notes: d.lead_notes ?? '',
       lead: n.lead(d.id),
+      description: `${title} domain lead for ${d.title}: splits the cells into batches, launches its specialists, checks and consolidates their reports. ${byOrch}`,
       specialists: spec.specialists.filter((s) => s.domain === d.id).map((s) => ({
         id: s.id, agent: n.specialist(s.id), code: s.code, title: s.title, body: s.body ?? '', checks: checksOf(s.id),
+        description: `${title} specialist (${d.title}): ${s.title}. Launched by ${n.lead(d.id)} with a batch of cells.`,
       })),
     })),
     controller_notes: spec.controller_notes,

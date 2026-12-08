@@ -1,6 +1,6 @@
 ---
 name: {{specialist.agent}}
-description: "{{crew.title}} specialist ({{domain.title}}): {{specialist.title}}. Launched by {{domain.lead}} with a batch of cells."
+description: {{json specialist.description}}
 tools: Bash, Read, Grep, Glob, Write, Edit
 disallowedTools: Agent
 model: sonnet

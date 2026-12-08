@@ -1,6 +1,6 @@
 ---
 name: {{crew.name}}-controller
-description: "{{crew.title}} controller: checks every problem raised by the domain leads itself, rejects what is not proven, merges by cause across domains, recalibrates severities and writes the final result with the coverage. Launched by the {{crew.name}} orchestrator."
+description: {{json descriptions.controller}}
 tools: Bash, Read, Grep, Glob, Write, Edit
 disallowedTools: Agent
 model: inherit
