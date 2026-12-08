@@ -40,7 +40,7 @@ test('generate writes every file and prints them with a summary line', () => {
     ...DOMAINS.map(d => `agents/pr-review-lead-${d}.md`), ...SPECIALISTS.map(s => `agents/${s}.md`),
     ...['checks.json', 'unit-graph.md', 'lead-protocol.md', 'specialist-protocol.md', 'report-contract.md', 'run-layout.md', 'guardrails.md'].map(f => `references/${f}`),
     'scripts/crew.mjs', 'scripts/report.mjs', 'scripts/lib/browser.mjs', 'scripts/doctor.mjs',
-    'SKILL.md', 'README.md', 'LICENSE', 'package.json', '.claude-plugin/plugin.json', 'crew.json',
+    'SKILL.md', 'README.md', 'LICENSE', 'package.json', '.claude-plugin/plugin.json', 'crew.json', '.gitignore',
     'tests/selftest.mjs', 'tests/fixture/unit-graph.json', 'tests/fixture/discovery.txt',
     ...KINDS.map(k => `tests/fixture/project/${k}-sample.txt`),
   ];
@@ -202,6 +202,8 @@ test('the generated selftest passes on the example crew', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(!r.stdout.includes('✗'), r.stdout);
   assert.match(r.stdout, /✓ .*dangling evidence/);
+  assert.ok(!fs.existsSync(path.join(dir, 'tests', '.tmp')), 'a passing selftest removes its scratch folder');
+  assert.equal(read(dir, '.gitignore'), 'node_modules/\ntests/.tmp/\n');
 });
 
 test('a crew without groups or dimensions gets a fixture and a passing selftest', () => {

@@ -65,6 +65,7 @@ for (const f of ['SKILL.md', 'README.md', 'LICENSE']) write(f, tpl(f));
 write('package.json', json(packageJson(spec)));
 write('.claude-plugin/plugin.json', json(pluginJson(spec)));
 write('crew.json', fs.readFileSync(file, 'utf8'));
+write('.gitignore', 'node_modules/\ntests/.tmp/\n');
 write('tests/selftest.mjs', tpl('tests/selftest.mjs'));
 for (const f of writeFixture(spec, catalog, dir)) { written.push(f); console.log(f); }
 

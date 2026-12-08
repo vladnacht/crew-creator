@@ -130,4 +130,6 @@ s = status();
 check(`status: ${lead} is consolidated after a valid lead file`, new RegExp(`^${lead} +consolidated`, 'm').test(s), s);
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
+// a passing run leaves nothing behind (run.json holds an absolute path); a failing one keeps tests/.tmp to debug
+if (!failures) fs.rmSync(TMP, { recursive: true, force: true });
 process.exit(failures ? 1 : 0);
