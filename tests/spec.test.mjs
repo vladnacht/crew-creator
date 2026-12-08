@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { validateSpec, normalizeSpec, loadSpec } from '../scripts/lib/spec.mjs';
+
+const EXAMPLE = new URL('../examples/pr-review/crew.json', import.meta.url);
+const load = () => JSON.parse(readFileSync(EXAMPLE, 'utf8'));
+const errs = (mutate) => { const s = load(); mutate(s); return validateSpec(normalizeSpec(s)); };
+const has = (list, text) => list.some((m) => m.includes(text));
+
+test('the pr-review example is valid', () => {
+  assert.deepEqual(validateSpec(load()), []);
+  assert.deepEqual(validateSpec(normalizeSpec(load())), []);
+  assert.equal(loadSpec(EXAMPLE.pathname).name, 'pr-review');
+});
+
+test('invalid name is reported', () => {
+  assert.ok(has(errs((s) => { s.name = 'PR Review'; }), 'name'));
+});
+
+test('unknown specialist in a check is reported', () => {
+  assert.ok(has(errs((s) => { s.checks[0].specialist = 'nope'; }), 'nope'));
+});
+
+test('applies group without unit.groups is reported', () => {
+  const e = errs((s) => { delete s.unit.groups; });
+  assert.ok(has(e, 'group'));
+});
+
+test('undeclared dimension in per is reported', () => {
+  assert.ok(has(errs((s) => { s.checks[0].per = ['viewport']; }), 'viewport'));
+});
+
+test('proof outside evidence_kinds is reported', () => {
+  assert.ok(has(errs((s) => { s.checks[0].proof = ['screenshot']; }), 'screenshot'));
+});
+
+test('domain without specialist is reported', () => {
+  assert.ok(has(errs((s) => { s.domains.push({ id: 'empty', title: 'Empty' }); }), 'empty'));
+});
+
+test('duplicate ids, unknown depth, bad baseline and discover are reported', () => {
+  assert.ok(has(errs((s) => { s.checks[1].id = s.checks[0].id; }), 'duplicate'));
+  assert.ok(has(errs((s) => { s.checks[0].depth = 'deep'; }), 'deep'));
+  assert.ok(has(errs((s) => { s.depths.quick.baseline = ['ghost']; }), 'ghost'));
+  assert.ok(has(errs((s) => { s.unit.discover.command = ''; }), 'discover'));
+  assert.ok(has(errs((s) => { s.specialists[1].code = s.specialists[0].code; }), 'code'));
+});
+
+test('fixed dimension rules are checked', () => {
+  const e = errs((s) => { s.dimensions.vp = { from: 'fixed', values: ['a'], by_depth: { quick: ['b'], nope: ['a'] } }; });
+  assert.ok(has(e, 'vp'));
+});
+
+test('normalizeSpec fills defaults', () => {
+  const n = normalizeSpec({ name: 'x', unit: { kinds: [], fields: {} }, domains: [], specialists: [], checks: [] });
+  assert.ok(n.severity.P0);
+  assert.deepEqual(n.evidence_kinds, ['code', 'command', 'snapshot']);
+  assert.deepEqual(n.output, { format: 'md', dir: 'downloads' });
+  assert.deepEqual(Object.keys(n.depths), ['quick', 'standard', 'exhaustive']);
+  assert.deepEqual(n.guardrails_extra, []);
+  assert.equal(n.controller_notes, '');
+});
