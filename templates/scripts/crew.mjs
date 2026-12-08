@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // crew core CLI: the deterministic half of the crew. Everything that decides
-// *what* must be reviewed (inventory completeness, and later the coverage
-// matrix, batches, report validation and coverage merge) lives here, so the
+// *what* must be reviewed (inventory completeness, the coverage matrix and
+// batches, and later report validation and coverage merge) lives here, so the
 // agents cannot silently skip a case. The crew is described by its catalog,
 // references/checks.json next to this script (or $CREW_CATALOG).
 //
 //   node crew.mjs init <project> [--run-id ID]
 //   node crew.mjs graph-check <unit-graph.json> [--discovery FILE]
+//   node crew.mjs matrix <unit-graph.json> --run RUN --depth <depth>
+//   node crew.mjs batches --run RUN --domain D --wave 1|2 [--max-cells 60]
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,6 +44,8 @@ try { CATALOG = readJson(CATALOG_FILE); } catch (e) { fail(`cannot read catalog 
 const UNIT = CATALOG.unit;
 const KINDS = asList(UNIT.kinds);
 const REQUIRED = asList(UNIT.required);
+const DEPTH_ORDER = Object.keys(CATALOG.depths || {});
+const DIM_ORDER = Object.keys(CATALOG.dimensions || {});
 
 // ---------------------------------------------------------------- init
 
@@ -129,9 +133,133 @@ function graphCheck(opts) {
   console.log(`graph OK — ${stats}`);
 }
 
+// ---------------------------------------------------------------- matrix
+
+const groupsOf = g => asList(g.groups).map(grp => ({ ...grp, kind: 'group' }));
+
+function targetsOf(g, depth) {
+  const units = asList(g.units);
+  const groups = groupsOf(g);
+  if (!CATALOG.depths[depth].critical_only) return { units, groups, baseline: [] };
+  const critGroups = groups.filter(grp => grp.critical);
+  const keep = new Set(units.filter(u => u.critical).map(u => u.id));
+  for (const grp of critGroups) for (const s of asList(grp.steps)) keep.add(s);
+  // the other units still get the depth's baseline checks: a critical_only depth never leaves a unit unchecked
+  return { units: units.filter(u => keep.has(u.id)), groups: critGroups, baseline: units.filter(u => !keep.has(u.id)) };
+}
+
+const conditionHolds = (target, cond) => (cond === 'critical' ? !!target.critical : !isEmpty(target[cond]));
+
+function dimValues(dim, check, target, depth) {
+  const def = CATALOG.dimensions?.[dim];
+  if (def?.from === 'field') {
+    const v = asList(target[def.field]).filter(x => !isEmpty(x));
+    return v.length ? v : ('default' in def ? [def.default] : []);
+  }
+  if (def?.from === 'fixed') {
+    const v = def.by_depth ? asList(def.by_depth[depth]) : Object.keys(def.values || {});
+    return Array.isArray(check[dim]) ? v.filter(x => check[dim].includes(x)) : v;
+  }
+  throw new Error(`unknown dimension ${dim}`);
+}
+
+function cartesian(dims) {
+  return dims.reduce((acc, [k, vals]) => acc.flatMap(a => vals.map(v => ({ ...a, [k]: v }))), [{}]);
+}
+
+const cellId = (target, check, dims) =>
+  [target.id, check.id, ...DIM_ORDER.filter(k => k in dims).map(k => `${k}=${dims[k]}`)].join('::');
+
+function matrix(opts) {
+  const file = opts._[0] || fail(`usage: matrix <unit-graph.json> --run RUN --depth ${DEPTH_ORDER.join('|')}`);
+  const run = path.resolve(opts.run || fail('--run is required'));
+  const depth = opts.depth || 'standard';
+  if (!CATALOG.depths[depth]) fail(`--depth must be one of ${DEPTH_ORDER.join(', ')}`);
+  const g = readJson(file);
+  const schema = schemaIssues(g);
+  if (schema.length) fail(`the graph has ${schema.length} schema issue(s); run graph-check first`);
+  const { units, groups, baseline } = targetsOf(g, depth);
+  const baselineChecks = new Set(asList(CATALOG.depths[depth].baseline));
+  const extra = new Set(asList(CATALOG.depths[depth].extra));
+  const cells = [];
+  for (const check of CATALOG.checks) {
+    if (DEPTH_ORDER.indexOf(check.depth) > DEPTH_ORDER.indexOf(depth) && !extra.has(check.id)) continue;
+    const spec = CATALOG.specialists[check.specialist];
+    for (const t of [...units, ...groups, ...(baselineChecks.has(check.id) ? baseline : [])]) {
+      if (!asList(check.applies).includes(t.kind)) continue;
+      if (!asList(check.when).every(c => conditionHolds(t, c))) continue;
+      const dims = asList(check.per).map(d => [d, dimValues(d, check, t, depth)]);
+      if (dims.some(([, v]) => v.length === 0)) continue;
+      for (const combo of cartesian(dims))
+        cells.push({ id: cellId(t, check, combo), unit: t.id, kind: t.kind, check: check.id, agent: check.specialist, domain: spec.domain, dims: combo, title: check.title });
+    }
+  }
+  const dup = cells.length - new Set(cells.map(c => c.id)).size;
+  if (dup) fail(`${dup} duplicate cell id(s): check for repeated values in a dimension field`);
+  writeJson(path.join(run, 'matrix', 'cells.json'), { depth, generated_at: new Date().toISOString(), cells });
+  for (const agent of Object.keys(CATALOG.specialists)) {
+    const own = cells.filter(c => c.agent === agent);
+    const f = path.join(run, 'missions', `${agent}.json`);
+    if (own.length) writeJson(f, { agent, domain: CATALOG.specialists[agent].domain, wave: 1, cells: own });
+    else if (fs.existsSync(f)) fs.rmSync(f);
+  }
+  console.log(`depth=${depth} targets: ${units.length} ${UNIT.plural}, ${groups.length} ${UNIT.groups?.plural ?? 'groups'}` +
+    (baseline.length ? ` + ${baseline.length} non-critical ${UNIT.plural} with the ${baselineChecks.size} baseline checks` : ''));
+  for (const [domain, d] of Object.entries(CATALOG.domains)) {
+    const per = Object.entries(CATALOG.specialists).filter(([, s]) => s.domain === domain)
+      .map(([a]) => `${a}=${cells.filter(c => c.agent === a).length}`);
+    console.log(`${d.title.padEnd(20)} ${String(cells.filter(c => c.domain === domain).length).padStart(5)}  ${per.join(' ')}`);
+  }
+  console.log(`total ${cells.length} cells · wrote ${path.join(run, 'matrix', 'cells.json')} and missions/<agent>.json`);
+}
+
+// ---------------------------------------------------------------- batches
+
+function batches(opts) {
+  const run = path.resolve(opts.run || fail('--run is required'));
+  const domain = opts.domain || fail('--domain is required');
+  if (!CATALOG.domains[domain]) fail(`--domain must be one of ${Object.keys(CATALOG.domains).join(', ')}`);
+  const wave = Number(opts.wave || 1);
+  const maxCells = Number(opts['max-cells'] || 60);
+  const g = readJson(path.join(run, 'unit-graph.json'));
+  const targets = new Map([...asList(g.units), ...groupsOf(g)].map(t => [t.id, t]));
+  const outDir = path.join(run, 'missions', 'batches', `w${wave}`);
+  fs.mkdirSync(outDir, { recursive: true });
+  const agents = Object.entries(CATALOG.specialists).filter(([, s]) => s.domain === domain).map(([a]) => a);
+  let written = 0;
+  for (const agent of agents) {
+    for (const old of fs.readdirSync(outDir).filter(f => f.startsWith(`${agent}-b`))) fs.rmSync(path.join(outDir, old));
+    const src = wave === 1 ? path.join(run, 'missions', `${agent}.json`) : path.join(run, 'missions', 'wave2', `${agent}.json`);
+    if (!fs.existsSync(src)) continue;
+    const cells = readJson(src).cells || [];
+    if (!cells.length) continue;
+    // a target's cells stay together, even past --max-cells
+    const byUnit = new Map();
+    for (const c of cells) byUnit.set(c.unit, [...(byUnit.get(c.unit) || []), c]);
+    const packs = [];
+    for (const group of byUnit.values()) {
+      const last = packs[packs.length - 1];
+      if (last && last.length + group.length <= maxCells) last.push(...group);
+      else packs.push([...group]);
+    }
+    packs.forEach((pack, i) => {
+      const unitIds = [...new Set(pack.map(c => c.unit))];
+      const related = new Set(unitIds);
+      for (const id of unitIds) for (const s of asList(targets.get(id)?.steps)) related.add(s);
+      const checks = Object.fromEntries([...new Set(pack.map(c => c.check))].map(id => [id, CATALOG.checks.find(k => k.id === id)?.title || '']));
+      const f = path.join(outDir, `${agent}-b${i + 1}.json`);
+      writeJson(f, { agent, domain, wave, batch: `b${i + 1}`, notes: '', checks, cells: pack,
+        units: [...related].map(id => targets.get(id)).filter(Boolean) });
+      console.log(`${f}  cells=${pack.length} units=${unitIds.length}`);
+      written++;
+    });
+  }
+  if (!written) console.log(`no cell for domain ${domain} in wave ${wave}`);
+}
+
 // ---------------------------------------------------------------- main
 
-const COMMANDS = { init, 'graph-check': graphCheck };
+const COMMANDS = { init, 'graph-check': graphCheck, matrix, batches };
 const opts = parseArgs(process.argv.slice(2));
 const cmd = opts._.shift();
 if (!COMMANDS[cmd]) {

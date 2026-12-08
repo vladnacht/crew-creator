@@ -143,3 +143,148 @@ test('discovery: ./-prefixed lines, skips and out_of_scope items match unit sour
   assert.deepEqual(lines(r.out).filter(l => l.startsWith('[')),
     ['[6] orphan.ts is not the source of any unit (add it, or list it in discovery-skipped.txt with a reason)']);
 });
+
+// ---------------------------------------------------------------- matrix and batches
+
+// 2 units (src-a critical with callers, test-a plain) and 1 group
+const matrixGraph = () => ({
+  project: 'demo', generated_at: '2026-12-08T00:00:00Z', context: 'two changed files',
+  units: [
+    { id: 'src-a', kind: 'source', title: 'src/a.ts', source: ['src/a.ts:1'], path: 'src/a.ts', lang: 'ts', critical: true, callers: ['test-a'] },
+    { id: 'test-a', kind: 'test', title: 'tests/a.test.ts', source: ['tests/a.test.ts:1-20'], path: 'tests/a.test.ts', lang: 'ts' },
+  ],
+  groups: [{ id: 'concern-1', title: 'Feature A', steps: ['src-a', 'test-a'] }],
+});
+// a modified copy of the fixture catalog, written under tests/.tmp, for CREW_CATALOG
+const catalogWith = (dir, mutate) => {
+  const c = JSON.parse(fs.readFileSync(CATALOG, 'utf8'));
+  mutate(c);
+  const f = path.join(dir, 'catalog.json');
+  fs.writeFileSync(f, JSON.stringify(c));
+  return f;
+};
+const runMatrix = (dir, g, depth, env) => {
+  const run = path.join(dir, 'run');
+  const r = engine(['matrix', writeGraph(dir, g), '--run', run, '--depth', depth], { env });
+  const cellsFile = path.join(run, 'matrix', 'cells.json');
+  return { ...r, run, matrix: fs.existsSync(cellsFile) ? JSON.parse(fs.readFileSync(cellsFile, 'utf8')) : null };
+};
+const idsOf = m => m.cells.map(c => c.id).sort();
+
+test('matrix standard: hand-computed cell count, per-lang cells, group cells and missions', () => {
+  const dir = tmpDir('matrix-standard');
+  const r = runMatrix(dir, matrixGraph(), 'standard');
+  assert.equal(r.code, 0, r.out + r.err);
+  // standard keeps checks of depth quick or standard (not tst.quality.flaky, mnt.naming, mnt.dead-code):
+  //   src-a  (source, critical, callers, lang=ts): cor.compiles, cor.logic.edges, cor.logic.errors, cor.data.contract,
+  //          sec.secrets, sec.authz, sec.leaks, sec.input.validation, sec.input.injection, tst.coverage.new, mnt.readability = 11
+  //   test-a (test, lang=ts): cor.compiles, sec.secrets, tst.coverage.run, tst.quality.assert = 4
+  //   concern-1 (group): cor.group.coherent, tst.group.plan = 2
+  //   total 11 + 4 + 2 = 17 (one value per lang dimension, so no multiplication)
+  assert.equal(r.matrix.cells.length, 17);
+  assert.equal(r.matrix.depth, 'standard');
+  assert.ok(r.matrix.generated_at);
+  const byId = Object.fromEntries(r.matrix.cells.map(c => [c.id, c]));
+  assert.deepEqual(byId['src-a::cor.compiles::lang=ts'], {
+    id: 'src-a::cor.compiles::lang=ts', unit: 'src-a', kind: 'source', check: 'cor.compiles', agent: 'pr-review-cor-logic',
+    domain: 'correctness', dims: { lang: 'ts' }, title: 'The file builds or type-checks with the project command and the output shows no error' });
+  assert.equal(byId['concern-1::cor.group.coherent'].kind, 'group');
+  assert.deepEqual(byId['concern-1::cor.group.coherent'].dims, {});
+  assert.ok(byId['src-a::cor.data.contract'], 'when: callers holds on a non-empty field');
+  assert.ok(!byId['test-a::sec.authz'] && !byId['src-a::mnt.naming'], 'kind and depth filters');
+
+  const logic = JSON.parse(fs.readFileSync(path.join(r.run, 'missions', 'pr-review-cor-logic.json'), 'utf8'));
+  assert.deepEqual({ ...logic, cells: logic.cells.length }, { agent: 'pr-review-cor-logic', domain: 'correctness', wave: 1, cells: 5 });
+  // mnt-deps has no cell here: no mission file, and a stale one from an earlier run is removed
+  const stale = path.join(r.run, 'missions', 'pr-review-mnt-deps.json');
+  fs.writeFileSync(stale, '{}');
+  assert.equal(runMatrix(dir, matrixGraph(), 'standard').code, 0);
+  assert.ok(!fs.existsSync(stale));
+
+  const out = lines(r.out);
+  assert.match(out.find(l => l.startsWith('Correctness')), /^Correctness\s+6\s+pr-review-cor-logic=5 pr-review-cor-data=1$/);
+  assert.match(out.at(-1), /^total 17 cells · wrote .*cells\.json/);
+});
+
+test('matrix: an empty field dimension uses its default, or yields no cell without one', () => {
+  const dir = tmpDir('matrix-default');
+  const g = matrixGraph(); delete g.units[1].lang;
+  // lang is a required field in the fixture: drop it so the graph passes the schema check
+  const env = { CREW_CATALOG: catalogWith(dir, c => { c.unit.required = ['path']; }) };
+  const r = runMatrix(dir, g, 'standard', env);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok(idsOf(r.matrix).includes('test-a::cor.compiles::lang=unknown'));
+
+  const noDefault = { CREW_CATALOG: catalogWith(dir, c => { c.unit.required = ['path']; delete c.dimensions.lang.default; }) };
+  const r2 = runMatrix(dir, g, 'standard', noDefault);
+  assert.equal(r2.code, 0, r2.out + r2.err);
+  assert.equal(r2.err, '');
+  const testA = idsOf(r2.matrix).filter(id => id.startsWith('test-a::'));
+  // the two per-lang checks of test-a disappear; its other checks stay
+  assert.deepEqual(testA, ['test-a::sec.secrets', 'test-a::tst.coverage.run']);
+});
+
+test('matrix quick: only critical units get the full set, the others only the baseline', () => {
+  const dir = tmpDir('matrix-quick');
+  const r = runMatrix(dir, matrixGraph(), 'quick');
+  assert.equal(r.code, 0, r.out + r.err);
+  // quick-depth checks: cor.compiles, sec.secrets, sec.authz; the non-critical group gets nothing
+  assert.deepEqual(idsOf(r.matrix), ['src-a::cor.compiles::lang=ts', 'src-a::sec.authz', 'src-a::sec.secrets',
+    'test-a::cor.compiles::lang=ts', 'test-a::sec.secrets']);
+
+  // with a smaller baseline, test-a drops cor.compiles, unless it is a step of a critical group
+  const env = { CREW_CATALOG: catalogWith(dir, c => { c.depths.quick.baseline = ['sec.secrets']; }) };
+  assert.deepEqual(idsOf(runMatrix(dir, matrixGraph(), 'quick', env).matrix).filter(id => id.startsWith('test-a::')), ['test-a::sec.secrets']);
+  const g = matrixGraph(); g.groups[0].critical = true;
+  assert.deepEqual(idsOf(runMatrix(dir, g, 'quick', env).matrix).filter(id => id.startsWith('test-a::')),
+    ['test-a::cor.compiles::lang=ts', 'test-a::sec.secrets']);
+});
+
+test('matrix: depth extra and fixed dimensions filtered by depth and by the check', () => {
+  const dir = tmpDir('matrix-fixed');
+  const env = { CREW_CATALOG: catalogWith(dir, c => {
+    c.depths.standard.extra = ['mnt.naming'];
+    c.dimensions.platform = { from: 'fixed', values: { ios: {}, android: {} }, by_depth: { quick: ['ios'], standard: ['ios', 'android'] } };
+    const check = id => c.checks.find(k => k.id === id);
+    check('mnt.readability').per = ['platform'];
+    Object.assign(check('cor.logic.edges'), { per: ['platform', 'lang'], platform: ['android'] });
+  }) };
+  const ids = idsOf(runMatrix(dir, matrixGraph(), 'standard', env).matrix);
+  assert.ok(ids.includes('src-a::mnt.naming') && ids.includes('test-a::mnt.naming'), 'extra activates a deeper check');
+  assert.deepEqual(ids.filter(id => id.includes('::mnt.readability')), ['src-a::mnt.readability::platform=android', 'src-a::mnt.readability::platform=ios']);
+  // ids list dims in the catalog's dimensions order (lang, platform), whatever the check's per order
+  assert.deepEqual(ids.filter(id => id.includes('::cor.logic.edges')), ['src-a::cor.logic.edges::lang=ts::platform=android']);
+  const quick = idsOf(runMatrix(dir, matrixGraph(), 'quick', env).matrix);
+  assert.ok(!quick.some(id => id.includes('platform=android')));
+});
+
+test('batches: small max-cells gives several batches and never splits a unit', () => {
+  const dir = tmpDir('batches');
+  const r = runMatrix(dir, matrixGraph(), 'standard');
+  assert.equal(r.code, 0, r.err);
+  writeGraph(r.run, matrixGraph());
+  const outDir = path.join(r.run, 'missions', 'batches', 'w1');
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, 'pr-review-cor-logic-b9.json'), '{}');
+
+  const b = engine(['batches', '--run', r.run, '--domain', 'correctness', '--wave', '1', '--max-cells', '2']);
+  assert.equal(b.code, 0, b.out + b.err);
+  assert.deepEqual(fs.readdirSync(outDir).sort(), ['pr-review-cor-data-b1.json', 'pr-review-cor-logic-b1.json', 'pr-review-cor-logic-b2.json']);
+  assert.deepEqual(lines(b.out).map(l => l.replace(`${outDir}/`, '')),
+    ['pr-review-cor-logic-b1.json  cells=3 units=1', 'pr-review-cor-logic-b2.json  cells=2 units=2', 'pr-review-cor-data-b1.json  cells=1 units=1']);
+
+  const read = f => JSON.parse(fs.readFileSync(path.join(outDir, f), 'utf8'));
+  const [b1, b2] = [read('pr-review-cor-logic-b1.json'), read('pr-review-cor-logic-b2.json')];
+  const unitsOfCells = x => new Set(x.cells.map(c => c.unit));
+  for (const u of unitsOfCells(b1)) assert.ok(!unitsOfCells(b2).has(u), `${u} split over two batches`);
+  assert.deepEqual({ ...b2, cells: undefined, units: undefined }, { agent: 'pr-review-cor-logic', domain: 'correctness', wave: 1, batch: 'b2',
+    notes: '', checks: { 'cor.compiles': 'The file builds or type-checks with the project command and the output shows no error',
+      'cor.group.coherent': 'The files of the concern work together end to end: producers and consumers agree on names and shapes' },
+    cells: undefined, units: undefined });
+  // the group comes with its steps
+  assert.deepEqual(b2.units.map(u => `${u.id}:${u.kind}`), ['test-a:test', 'concern-1:group', 'src-a:source']);
+
+  const none = engine(['batches', '--run', r.run, '--domain', 'correctness', '--wave', '2']);
+  assert.equal(none.code, 0, none.err);
+  assert.deepEqual(lines(none.out), ['no cell for domain correctness in wave 2']);
+});
