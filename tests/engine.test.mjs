@@ -256,6 +256,16 @@ test('matrix: depth extra and fixed dimensions filtered by depth and by the chec
   assert.deepEqual(ids.filter(id => id.includes('::cor.logic.edges')), ['src-a::cor.logic.edges::lang=ts::platform=android']);
   const quick = idsOf(runMatrix(dir, matrixGraph(), 'quick', env).matrix);
   assert.ok(!quick.some(id => id.includes('platform=android')));
+  // exhaustive is absent from by_depth: every value applies
+  const exhaustive = idsOf(runMatrix(dir, matrixGraph(), 'exhaustive', env).matrix);
+  assert.deepEqual(exhaustive.filter(id => id.includes('::mnt.readability')), ['src-a::mnt.readability::platform=android', 'src-a::mnt.readability::platform=ios']);
+  // values given as a list, without by_depth
+  const listEnv = { CREW_CATALOG: catalogWith(dir, c => {
+    c.dimensions.platform = { from: 'fixed', values: ['ios', 'android'] };
+    c.checks.find(k => k.id === 'mnt.readability').per = ['platform'];
+  }) };
+  assert.deepEqual(idsOf(runMatrix(dir, matrixGraph(), 'standard', listEnv).matrix).filter(id => id.includes('::mnt.readability')),
+    ['src-a::mnt.readability::platform=android', 'src-a::mnt.readability::platform=ios']);
 });
 
 test('batches: small max-cells gives several batches and never splits a unit', () => {

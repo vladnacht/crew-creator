@@ -157,7 +157,8 @@ function dimValues(dim, check, target, depth) {
     return v.length ? v : ('default' in def ? [def.default] : []);
   }
   if (def?.from === 'fixed') {
-    const v = def.by_depth ? asList(def.by_depth[depth]) : Object.keys(def.values || {});
+    // a depth missing from by_depth (or no by_depth at all) gets every value; values is an object or a list
+    const v = def.by_depth?.[depth] ? asList(def.by_depth[depth]) : (Array.isArray(def.values) ? def.values : Object.keys(def.values || {}));
     return Array.isArray(check[dim]) ? v.filter(x => check[dim].includes(x)) : v;
   }
   throw new Error(`unknown dimension ${dim}`);
