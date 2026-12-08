@@ -26,3 +26,22 @@ test('nested each renders both levels', () => {
   const t = '{{#each domains as d}}{{d.id}}:{{#each d.specs as s}}{{s.id}} {{/each}}|{{/each}}';
   assert.equal(render(t, ctx), 'd1:s1 s2 |d2:s3 |');
 });
+
+test('#each on a non-list reports a line', () => {
+  assert.throws(() => render('a\n{{#each s as x}}{{x}}{{/each}}', { s: 'str' }), /#each s is not a list at line 2/);
+});
+test('unclosed block throws', () => {
+  assert.throws(() => render('{{#if a}}x', { a: 1 }), /unclosed if at line 1/);
+});
+test('stray close throws', () => {
+  assert.throws(() => render('{{/if}}', {}), /unexpected \/if at line 1/);
+});
+test('stray else throws', () => {
+  assert.throws(() => render('{{else}}', {}), /unexpected else at line 1/);
+});
+test('bad #each syntax throws', () => {
+  assert.throws(() => render('{{#each l}}{{/each}}', { l: [] }), /bad #each at line 1/);
+});
+test('inner loop variable shadows outer, outer restored after', () => {
+  assert.equal(render('{{#each l as x}}{{#each m as x}}{{x}}{{/each}}{{x}}{{/each}}', { l: ['a'], m: ['1', '2'] }), '12a');
+});
