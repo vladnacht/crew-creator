@@ -89,11 +89,11 @@ One orchestrator (`pr-review.md`), a mapper, one lead per domain, the specialist
 
 ## Regenerate
 
-`crew.json` is the only source: it is copied into the crew folder. Edit it, then:
+After generation, the `crew.json` inside the crew folder is the only source. Edit it, then:
 
 ```bash
-node <crew-creator>/scripts/generate.mjs --check crew.json
-node <crew-creator>/scripts/generate.mjs crew.json --out <crew folder>
+node <crew-creator>/scripts/generate.mjs --check <crew folder>/crew.json
+node <crew-creator>/scripts/generate.mjs <crew folder>/crew.json --out <crew folder>
 ```
 
 The generated files are overwritten, nothing else is touched. `generate.mjs` refuses to write into a folder that holds another crew. The format and every validation rule are in `references/spec.md`; the interview guide is `references/interview.md`.

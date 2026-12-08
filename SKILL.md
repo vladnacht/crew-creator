@@ -9,6 +9,6 @@ crew-creator builds a review crew for any kind of unit (changed files, API endpo
 
 Ask Claude Code to "create a crew" (or run `/crew-creator`) and answer seven short questions; each comes with a proposal you can accept as is. crew-creator writes `crew.json`, validates it, generates the crew and runs its selftest. It needs Node.js 18 or later.
 
-You get a standalone plugin folder with its agents, references, engine, selftest and `crew.json`, ready to install with symbolic links or as a plugin, and to zip for Agensi. Edit `crew.json` and regenerate to change it.
+You get a standalone plugin folder with its agents, references, engine, selftest and `crew.json`, ready to install with symbolic links or as a plugin, and to zip for Agensi. To change it, edit the `crew.json` inside the crew folder and regenerate.
 
 See `agents/crew-creator.md`.

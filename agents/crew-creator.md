@@ -38,7 +38,7 @@ Nothing found: stop and ask for the path of crew-creator (or to set `CREW_CREATO
 
 **Read** `$CREW_CREATOR_HOME/references/interview.md` (the questions, the proposals, the defaults, what a good check has) and `$CREW_CREATOR_HOME/references/spec.md` (the `crew.json` format and every validation rule). `$CREW_CREATOR_HOME/examples/pr-review/crew.json` is the reference for shape and tone.
 
-If the current folder already holds a `crew.json` and the user wants to change it, skip the interview: edit it and go to Step 2.
+**Changing an existing crew.** Once a crew is generated, its `<cwd>/<name>/crew.json` is the only spec (`ls */crew.json` finds it). To change the crew, skip the interview, edit that file, and run Steps 2 to 4 with it in place of `crew.json` and its folder as `<out>`. If `<cwd>/crew.json` also exists and differs from it (`diff`), ask the user which one is current before writing anything. A `<cwd>/crew.json` with no generated crew is a draft: edit it and go to Step 2.
 
 ## Step 1: the interview
 
@@ -92,11 +92,11 @@ Show, in the user's language:
    - or as a plugin: add the folder to a local plugin marketplace, then install `<name>` with `/plugin install`.
 3. **Run it**: open Claude Code in the project to review and ask for `<one of the trigger phrases>`.
 4. **Zip for Agensi**: `cd "<parent of out>" && zip -r <name>.zip <name> -x '<name>/.git/*' '<name>/node_modules/*' '<name>/tests/.tmp/*'`.
-5. **Change it later**: `crew.json` (copied into `<out>/crew.json`) is the only file to edit; then run `node "$CREW_CREATOR_HOME/scripts/generate.mjs" crew.json --out "<out>"` again. Hand edits to generated files are lost on regeneration.
+5. **Change it later**: `<out>/crew.json` is now the only file to edit (the `<cwd>/crew.json` draft is no longer used and can be deleted); then run `node "$CREW_CREATOR_HOME/scripts/generate.mjs" "<out>/crew.json" --out "<out>"`. Hand edits to generated files are lost on regeneration.
 
 ## Guardrails
 
 - Never run the generated crew: you build it, the user runs it in their project.
 - Never overwrite or delete a folder that `generate.mjs` refuses as a `foreign crew`.
 - Never put secrets, tokens, client names or internal URLs in the spec texts: Agensi listings are public.
-- Never edit the generated files by hand to make the selftest pass: fix `crew.json` and regenerate.
+- Never edit the generated files by hand to make the selftest pass: fix the spec and regenerate.
