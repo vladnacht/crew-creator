@@ -9,14 +9,20 @@ Why a crew rather than one long prompt:
 
 ## Install
 
-- As a plugin: add a marketplace that lists crew-creator (`/plugin marketplace add <marketplace>`), then `/plugin install crew-creator@<marketplace>`.
-- Or with symbolic links from a clone:
+As a plugin, in Claude Code:
 
-  ```bash
-  git clone https://github.com/vladnacht/crew-creator ~/crew-creator
-  ln -s ~/crew-creator/agents/crew-creator.md ~/.claude/agents/
-  ln -s ~/crew-creator/commands/crew-creator.md ~/.claude/commands/
-  ```
+```text
+/plugin marketplace add vladnacht/crew-creator
+/plugin install crew-creator@crew-creator
+```
+
+Or with symbolic links from a clone:
+
+```bash
+git clone https://github.com/vladnacht/crew-creator ~/crew-creator
+ln -s ~/crew-creator/agents/crew-creator.md ~/.claude/agents/
+ln -s ~/crew-creator/commands/crew-creator.md ~/.claude/commands/
+```
 
 Requires Node.js 18 or later. No npm dependency.
 
@@ -38,7 +44,7 @@ spec OK: 4 domains, 5 specialists, 12 checks · generated api-audit: 38 files ·
 
 ## What a generated crew contains
 
-The tree of the example crew, `examples/pr-review`:
+The tree of the crew generated from `examples/pr-review/crew.json`:
 
 ```text
 pr-review/.claude-plugin/plugin.json
@@ -96,7 +102,7 @@ node <crew-creator>/scripts/generate.mjs --check <crew folder>/crew.json
 node <crew-creator>/scripts/generate.mjs <crew folder>/crew.json --out <crew folder>
 ```
 
-The generated files are overwritten, nothing else is touched. `generate.mjs` refuses to write into a folder that holds another crew. The format and every validation rule are in `references/spec.md`; the interview guide is `references/interview.md`.
+`agents/` and `tests/fixture/` are rebuilt from scratch (a renamed specialist leaves no stale agent), the other generated files are overwritten, nothing else is touched. `generate.mjs` only writes into a missing or empty folder, or one whose `crew.json` has the same `name`; anything else is refused as a `foreign crew`. The format and every validation rule are in `references/spec.md`; the interview guide is `references/interview.md`.
 
 ## Example
 

@@ -35,6 +35,15 @@ test('report --no-pdf writes report.md and report.html', () => {
   assert.ok(html.includes('SQL built from &lt;user&gt; input'));
 });
 
+test('report run through a symlinked scripts folder still writes report.md', () => {
+  const dir = fakeRun();
+  const link = path.join(dir, 'linked-scripts');
+  fs.symlinkSync(SCRIPTS, link, 'dir');
+  const r = spawnSync(process.execPath, [path.join(link, 'report.mjs'), '--run', dir, '--no-pdf'], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'report.md')));
+});
+
 test('report without consolidated.json exits 2', () => {
   const r = run('report.mjs', ['--run', fakeRun(false), '--no-pdf']);
   assert.equal(r.code, 2);

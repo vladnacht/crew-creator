@@ -155,8 +155,36 @@ test('generate refuses a folder holding another crew', () => {
   fs.writeFileSync(path.join(dir, 'agents', 'other-crew.md'), '---\nname: other-crew\n---\n');
   const r = generate(EXAMPLE, dir);
   assert.equal(r.code, 1);
-  assert.match(r.err, /foreign crew: .*other-crew\.md/);
+  assert.match(r.err, /foreign crew: /);
   assert.ok(!fs.existsSync(path.join(dir, 'agents', 'pr-review.md')));
+});
+
+test('generate refuses a non-empty folder without crew.json, or with the crew.json of another crew', () => {
+  const dir = tmpDir('project');
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"my-app"}');
+  let r = generate(EXAMPLE, dir);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /foreign crew: .*no crew\.json/);
+  assert.equal(read(dir, 'package.json'), '{"name":"my-app"}');
+  fs.writeFileSync(path.join(dir, 'crew.json'), '{"name":"pr"}');
+  r = generate(EXAMPLE, dir);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /foreign crew: .*found: pr\)/);
+  assert.equal(read(dir, 'package.json'), '{"name":"my-app"}');
+});
+
+test('regenerating the same crew is allowed and removes the agent of a renamed specialist', () => {
+  const dir = tmpDir('rename');
+  const out = path.join(dir, 'crew');
+  assert.equal(generate(EXAMPLE, out).code, 0);
+  const spec = JSON.parse(read(out, 'crew.json'));
+  spec.specialists.find(s => s.id === 'mnt-deps').id = 'mnt-packages';
+  for (const c of spec.checks) if (c.specialist === 'mnt-deps') c.specialist = 'mnt-packages';
+  fs.writeFileSync(path.join(dir, 'crew.json'), JSON.stringify(spec));
+  const r = generate(path.join(dir, 'crew.json'), out);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(fs.existsSync(path.join(out, 'agents', 'pr-review-mnt-packages.md')));
+  assert.ok(!fs.existsSync(path.join(out, 'agents', 'pr-review-mnt-deps.md')));
 });
 
 test('generate reports spec errors and exits 1', () => {
@@ -206,10 +234,10 @@ test('the generated selftest passes on the example crew', () => {
   assert.equal(read(dir, '.gitignore'), 'node_modules/\ntests/.tmp/\n');
 });
 
-test('a crew without groups or dimensions gets a fixture and a passing selftest', () => {
+test('a crew without groups, dimensions or run_dir gets a fixture and a passing selftest', () => {
   const dir = tmpDir('mini');
   const spec = {
-    name: 'mini', run_dir: '.mini',
+    name: 'mini', description: 'Mini crew for tests.',
     unit: { singular: 'page', plural: 'pages', kinds: ['page', 'api'], required: ['path', 'route'], fields: { path: 'file', route: 'url' }, discover: { command: 'ls' } },
     domains: [{ id: 'ui', title: 'UI' }],
     specialists: [{ id: 'ui-look', domain: 'ui', code: 'LOK', title: 'Look' }],
@@ -223,6 +251,7 @@ test('a crew without groups or dimensions gets a fixture and a passing selftest'
   const out = path.join(dir, 'crew');
   const gen = generate(path.join(dir, 'crew.json'), out);
   assert.equal(gen.code, 0, gen.err);
+  assert.equal(JSON.parse(read(out, 'references/checks.json')).run_dir, '.mini');
   const g = JSON.parse(read(out, 'tests/fixture/unit-graph.json'));
   assert.ok(!('groups' in g));
   assert.deepEqual(g.units[1], { id: 'api-1', kind: 'api', title: 'Sample api', source: ['api-sample.txt:1'], path: 'api-sample.txt', route: 'sample' });

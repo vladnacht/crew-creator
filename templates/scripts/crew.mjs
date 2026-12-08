@@ -193,7 +193,7 @@ function matrix(opts) {
   const extra = new Set(asList(CATALOG.depths[depth].extra));
   const cells = [];
   for (const check of CATALOG.checks) {
-    if (DEPTH_ORDER.indexOf(check.depth) > DEPTH_ORDER.indexOf(depth) && !extra.has(check.id)) continue;
+    if (DEPTH_ORDER.indexOf(check.depth) > DEPTH_ORDER.indexOf(depth) && !extra.has(check.id) && !baselineChecks.has(check.id)) continue;
     const spec = CATALOG.specialists[check.specialist];
     for (const t of [...units, ...groups, ...(baselineChecks.has(check.id) ? baseline : [])]) {
       if (!asList(check.applies).includes(t.kind)) continue;

@@ -29,7 +29,7 @@ for c in "${CLAUDE_PLUGIN_ROOT}" "${CREW_CREATOR_HOME}" \
   "$(dirname "$(dirname "$(readlink -f "$CFG/agents/crew-creator.md" 2>/dev/null)")")" \
   "$(dirname "$(dirname "$(readlink -f .claude/agents/crew-creator.md 2>/dev/null)")")" \
   "$(find "$CFG/plugins/cache/crew-creator/crew-creator" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1)" \
-  "$HOME/crew-creator"; do
+  "$CFG/skills/crew-creator" "$HOME/crew-creator"; do
   [ -n "$c" ] && [ -f "$c/scripts/generate.mjs" ] && { echo "CREW_CREATOR_HOME=$c"; break; }
 done
 ```
@@ -72,7 +72,7 @@ Each `✗` line names a field and a rule from `references/spec.md`: fix the spec
 node "$CREW_CREATOR_HOME/scripts/generate.mjs" crew.json --out "<cwd>/<name>"
 ```
 
-It prints every file written and ends with `generated <name> in <dir>: <n> files`. Regenerating into the same folder overwrites the generated files only. If it stops with `foreign crew: …`, the folder holds another crew: never delete or overwrite it, ask the user for another name (change `name` and `run_dir` in `crew.json`, back to Step 2).
+It prints every file written and ends with `generated <name> in <dir>: <n> files`. Regenerating into the same folder rebuilds `agents/` and `tests/fixture/` and overwrites the other generated files only. If it stops with `foreign crew: …`, the folder is not empty and holds no `crew.json` of this name: never delete or overwrite it, ask the user for another name (change `name` and `run_dir` in `crew.json`, back to Step 2).
 
 ## Step 4: run the selftest
 
@@ -80,7 +80,7 @@ It prints every file written and ends with `generated <name> in <dir>: <n> files
 node "<out>/tests/selftest.mjs"
 ```
 
-It runs the crew's engine on a fixture synthesized from the spec and must end with every line `✓`. A `✗` comes from the spec (a check that can never apply, a missing `run_dir`…): read the message, fix `crew.json`, then Step 2, Step 3 and Step 4 again.
+It runs the crew's engine on a fixture synthesized from the spec. It passes when no line starts with `✗` and the last line is `all checks passed` (`- … skipped` lines are fine). A `✗` comes from the spec (a check that can never apply…): read the message, fix `crew.json`, then Step 2, Step 3 and Step 4 again.
 
 ## Step 5: hand over
 

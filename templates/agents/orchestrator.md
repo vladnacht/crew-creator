@@ -27,7 +27,7 @@ for c in "${CLAUDE_PLUGIN_ROOT}" "${{crew.home_var}}" \
   "$(dirname "$(dirname "$(readlink -f "$CFG/agents/{{crew.name}}.md" 2>/dev/null)")")" \
   "$(dirname "$(dirname "$(readlink -f .claude/agents/{{crew.name}}.md 2>/dev/null)")")" \
   "$(find "$CFG/plugins/cache/{{crew.name}}/{{crew.name}}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1)" \
-  "$HOME/{{crew.name}}"; do
+  "$CFG/skills/{{crew.name}}" "$HOME/{{crew.name}}"; do
   [ -n "$c" ] && [ -f "$c/scripts/crew.mjs" ] && { echo "CREW_HOME=$c"; break; }
 done
 ```
@@ -47,7 +47,7 @@ It prints `CREW_HOME=…`; a `✗ node` line means Node.js 18 or later is missin
 | Parameter | Default | Notes |
 |---|---|---|
 | `PROJECT` | current folder | absolute path of the project to review |
-| `DEPTH` | `standard` | {{#each depths as d}}`{{d.id}}`: {{#if d.critical_only}}every check on critical {{unit.plural}} only{{#if unit.groups}} (and the {{unit.plural}} of critical {{unit.groups.plural}}){{/if}}{{#if d.baseline}}, the others get only {{#each d.baseline as b}}`{{b}}`{{#if @last}}{{else}}, {{/if}}{{/each}}{{/if}}{{else}}every check of depth `{{d.id}}` or below{{/if}}{{#if d.extra}}, plus {{#each d.extra as x}}`{{x}}`{{#if @last}}{{else}}, {{/if}}{{/each}}{{/if}}{{#if @last}}{{else}} · {{/if}}{{/each}}. `quick` has no wave 2 |
+| `DEPTH` | `standard` | {{#each depths as d}}`{{d.id}}`: {{#if d.critical_only}}every check of depth `{{d.id}}` or below on critical {{unit.plural}} only{{#if unit.groups}} (and the {{unit.plural}} of critical {{unit.groups.plural}}){{/if}}{{#if d.baseline}}; every {{unit.singular}} also gets {{#each d.baseline as b}}`{{b}}`{{#if @last}}{{else}}, {{/if}}{{/each}} whatever their depth, and the other {{unit.plural}} get only those{{/if}}{{else}}every check of depth `{{d.id}}` or below{{/if}}{{#if d.extra}}, plus {{#each d.extra as x}}`{{x}}`{{#if @last}}{{else}}, {{/if}}{{/each}}{{/if}}{{#if @last}}{{else}} · {{/if}}{{/each}}. `quick` has no wave 2 |
 | `PARALLEL_LEADS` | 2 | domain leads running at the same time |
 | `PARALLEL` | 4 | specialists running at the same time, per lead |
 | Scope | the whole project | the user can narrow it down: pass it to the mapper |

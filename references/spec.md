@@ -8,6 +8,8 @@ node "$CREW_CREATOR_HOME/scripts/generate.mjs" --check crew.json
 
 It prints `spec OK: <n> domains, <n> specialists, <n> checks` (exit 0), or one `✗ <path>: <problem>` line per broken rule (exit 1). The reference example is `examples/pr-review/crew.json`.
 
+`domains`, `specialists` and `checks` are non-empty lists of objects; every list of names (`kinds`, `required`, `applies`, `per`, `proof`, `when`, `baseline`, `extra`…) holds non-empty strings. A broken entry is reported by `--check` like any other rule.
+
 All free texts (`description`, `lead_notes`, `body`, check titles, `controller_notes`…) are copied verbatim into the generated agents: write them in English if the crew may be published.
 
 ## Patterns
@@ -24,9 +26,9 @@ All free texts (`description`, `lead_notes`, `body`, check titles, `controller_n
 |---|---|---|---|
 | `name` | yes | | Folder name, orchestrator agent name and prefix of every other agent (`<name>-mapper`, `<name>-lead-<domain>`, `<name>-<specialist>`). |
 | `title` | no | `name` | Human name, used in agent descriptions and the README. |
-| `description` | yes in practice | `""` | Frontmatter of the orchestrator: one sentence of promise, then `Use for:` and the trigger phrases. This is what makes Claude Code pick the crew. |
+| `description` | **yes**, non-empty | | Frontmatter of the orchestrator: one sentence of promise, then `Use for:` and the trigger phrases. This is what makes Claude Code pick the crew. |
 | `author` | no | `{}` | `{ "name": "…", "email": "…" }`, copied into `plugin.json`. |
-| `run_dir` | **yes** | none | Folder created in the reviewed project for runs, e.g. `".api-audit"`. `--check` does not test it, but without it the generated selftest fails at `init`. |
+| `run_dir` | no | `.<name>` | Folder created in the reviewed project for runs, e.g. `".api-audit"`. One folder name matching `^\.?[a-z0-9][a-z0-9._-]*$`: no `/`, no `..`. |
 | `unit` | yes | | See below. |
 | `dimensions` | no | `{}` | See below. |
 | `depths` | no | quick, standard, exhaustive | See below. |
@@ -45,8 +47,8 @@ Each unit is one thing the crew reviews (a changed file, an endpoint, a screen, 
 
 | Field | Required | Notes |
 |---|---|---|
-| `singular`, `plural` | yes in practice | Used in every generated text ("every changed file…"). |
-| `kinds` | yes | List of kind ids. A check's `applies` may only name these kinds (or `group`). |
+| `singular`, `plural` | **yes**, non-empty | Used in every generated text ("every changed file…"). |
+| `kinds` | **yes**, non-empty | List of kind ids. A check's `applies` may only name these kinds (or `group`). |
 | `fields` | no | Object `field → short description`. Fields the mapper fills on each unit. |
 | `required` | no | List of field names; each must be a key of `fields`. The engine refuses a unit missing one. |
 | `critical_when` | no | Plain text completing "a unit is critical when it …". Drives `when: ["critical"]` and the `quick` depth. |
@@ -59,7 +61,7 @@ Each unit is one thing the crew reviews (a changed file, an endpoint, a screen, 
 Object `name → definition`. A check lists the dimensions it runs per in `per`; the cells are the cartesian product of their values. Cell ids list dimensions in declaration order.
 
 - **From a field**: `{ "from": "field", "field": "<a key of unit.fields>", "default": "<value>" }`. The values come from the unit's field (a scalar or a list). Empty field: no cell, unless `default` is set, then one cell with that value.
-- **Fixed**: `{ "from": "fixed", "values": ["ios", "android"], "by_depth": { "quick": ["ios"] } }`. `values` is a non-empty list (or an object whose keys are the values). `by_depth` keys must be declared depths and their lists a subset of `values`; a depth missing from `by_depth` gets every value. A check may narrow a fixed dimension with `"<name>": [values]` (not checked by `--check`: a typo gives no cell).
+- **Fixed**: `{ "from": "fixed", "values": ["ios", "android"], "by_depth": { "quick": ["ios"] } }`. `values` is a non-empty list (or an object whose keys are the values). `by_depth` keys must be declared depths and their lists a subset of `values`; a depth missing from `by_depth` gets every value. A check may narrow a fixed dimension with `"<name>": [values]`; each value must be one of the dimension's `values`.
 
 `from` must be `field` or `fixed`.
 
@@ -70,7 +72,7 @@ Your object is merged over the defaults `quick`, `standard`, `exhaustive` (in th
 | Key | Meaning |
 |---|---|
 | `critical_only` | `true`: only critical units (and units of critical groups) get the checks; the other units get only the `baseline` checks. Default `quick` has it `true`; a declared depth without it is `false`. |
-| `baseline` | Check ids run on every non-critical unit when `critical_only` is true. Each must be an existing check id. |
+| `baseline` | Check ids run on every unit, whatever their `depth`, when `critical_only` is true; the non-critical units get only these. Each must be an existing check id. |
 | `extra` | Check ids added at this depth even if their `depth` comes later. Each must be an existing check id. |
 
 ## `evidence_kinds`: what counts as proof
@@ -98,7 +100,7 @@ List of objects. Each check gives one cell per matching unit (or group) and per 
 | `id` | yes | Pattern above, unique. Convention: `<domain prefix>.<topic>[.<detail>]`. |
 | `specialist` | yes | A declared specialist id. |
 | `title` | yes | One verifiable statement a specialist can prove or disprove on one unit. |
-| `applies` | yes in practice | Kinds from `unit.kinds`, plus `group` when `unit.groups` exists. Empty or missing: the check gives no cell. |
+| `applies` | **yes**, non-empty | Kinds from `unit.kinds`, plus `group` when `unit.groups` exists. |
 | `depth` | yes | A declared depth (`quick`, `standard`, `exhaustive`, or one of yours). |
 | `when` | no | Conditions, all must hold: `critical`, or any key of `unit.fields` (true when the unit's field is non-empty). |
 | `per` | no | Declared dimension names. |

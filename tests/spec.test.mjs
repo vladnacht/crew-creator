@@ -60,4 +60,49 @@ test('normalizeSpec fills defaults', () => {
   assert.deepEqual(Object.keys(n.depths), ['quick', 'standard', 'exhaustive']);
   assert.deepEqual(n.guardrails_extra, []);
   assert.equal(n.controller_notes, '');
+  assert.equal(n.run_dir, '.x');
+});
+
+test('run_dir defaults to .<name> and must be one folder', () => {
+  assert.deepEqual(errs((s) => { delete s.run_dir; }), []);
+  for (const bad of ['../out', 'a/b', '/tmp/x', '..', 'Runs'])
+    assert.ok(has(errs((s) => { s.run_dir = bad; }), 'run_dir'), bad);
+  assert.deepEqual(errs((s) => { s.run_dir = 'reviews'; }), []);
+});
+
+test('a check without applies, or with an empty applies, is reported', () => {
+  assert.ok(has(errs((s) => { delete s.checks[0].applies; }), `checks.${load().checks[0].id}.applies`));
+  assert.ok(has(errs((s) => { s.checks[0].applies = []; }), 'non-empty list'));
+});
+
+test('a check filtering a fixed dimension on an unknown value is reported', () => {
+  const e = errs((s) => {
+    s.dimensions.platform = { from: 'fixed', values: ['ios', 'android'] };
+    Object.assign(s.checks[0], { per: ['platform'], platform: ['andriod'] });
+  });
+  assert.ok(has(e, `checks.${load().checks[0].id}.platform: unknown "andriod"`));
+  assert.deepEqual(errs((s) => {
+    s.dimensions.platform = { from: 'fixed', values: ['ios', 'android'] };
+    Object.assign(s.checks[0], { per: ['platform'], platform: ['android'] });
+  }), []);
+});
+
+test('description, unit.singular, unit.plural and a non-empty unit.kinds are required', () => {
+  assert.ok(has(errs((s) => { delete s.description; }), 'description'));
+  assert.ok(has(errs((s) => { s.unit.singular = ''; }), 'unit.singular'));
+  assert.ok(has(errs((s) => { delete s.unit.plural; }), 'unit.plural'));
+  assert.ok(has(errs((s) => { s.unit.kinds = []; }), 'unit.kinds'));
+});
+
+test('null or mistyped list entries give a clear message, not a TypeError', () => {
+  assert.ok(has(errs((s) => { s.domains.push(null); }), 'domains[4]: must be an object'));
+  assert.ok(has(errs((s) => { s.specialists[0] = 'cor-logic'; }), 'specialists[0]: must be an object'));
+  assert.ok(has(errs((s) => { s.checks.push(null); }), `checks[${load().checks.length}]: must be an object`));
+  assert.ok(has(errs((s) => { s.checks = {}; }), 'checks: a non-empty list is required'));
+  assert.ok(has(errs((s) => { s.dimensions.lang = null; }), 'dimensions.lang: must be an object'));
+  assert.ok(has(errs((s) => { s.unit.kinds.push(null); }), 'unit.kinds[5]: must be a non-empty string'));
+  assert.ok(has(errs((s) => { s.unit.fields = ['path']; }), 'unit.fields'));
+  assert.ok(has(errs((s) => { s.checks[0].when = 'critical'; }), 'when: a list of strings is required'));
+  assert.ok(has(errs((s) => { s.depths.quick = null; }), 'depths.quick: must be an object'));
+  assert.ok(has(errs((s) => { s.unit = null; }), 'unit: an object is required'));
 });

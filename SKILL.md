@@ -11,4 +11,4 @@ Ask Claude Code to "create a crew" (or run `/crew-creator`) and answer seven sho
 
 You get a standalone plugin folder with its agents, references, engine, selftest and `crew.json`, ready to install with symbolic links or as a plugin, and to zip for Agensi. To change it, edit the `crew.json` inside the crew folder and regenerate.
 
-See `agents/crew-creator.md`.
+To run it, read `agents/crew-creator.md` (in this skill's folder) and follow it yourself in the current conversation, from Step 0. Do not launch it as a subagent: the interview has to ask the user questions, which a subagent cannot do.

@@ -26,7 +26,7 @@ const SEVERITIES = Object.keys(CATALOG.severity || {});
 
 // <NAME>_OUTPUT_DIR, then the system's Downloads folder whatever its display
 // name (Téléchargements on a French desktop), created if missing.
-export function downloadsDir(env = process.env, home = os.homedir()) {
+function downloadsDir(env = process.env, home = os.homedir()) {
   const v = `${CATALOG.name.toUpperCase().replace(/-/g, '_')}_OUTPUT_DIR`;
   if (env[v]) return path.resolve(env[v]);
   if (process.platform === 'linux') {
@@ -119,4 +119,4 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(e => { console.error(e.message); process.exit(1); });
+main().catch(e => { console.error(e.message); process.exit(1); });

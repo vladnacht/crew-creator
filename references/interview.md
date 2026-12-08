@@ -42,7 +42,7 @@ Propose domains from the purpose: the questions a senior reviewer of this unit w
 
 Ask: confirm or correct the specialists and their checks, domain by domain.
 
-Propose 1 to 4 specialists per domain, one per skill the domain needs (two or more where the critical checks are, one is enough for a narrow domain), each with a `code` of 2 to 5 capitals, a `title`, a `body` and 2 to 4 checks. Show one table per domain: check id, title, applies, when, per, depth, proof. The `body` follows the example: one intro line, then 4 to 6 bullets on what to look for and how to prove it, the last one on what a `pass` needs.
+Propose 1 to 5 specialists per domain, one per skill the domain needs (two or more where the critical checks are, one is enough for a narrow domain), each with a `code` of 2 to 5 capitals, a `title`, a `body` and 2 to 4 checks. Show one table per domain: check id, title, applies, when, per, depth, proof. The `body` follows the example: one intro line, then 4 to 6 bullets on what to look for and how to prove it, the last one on what a `pass` needs.
 
 ### What a good check has
 

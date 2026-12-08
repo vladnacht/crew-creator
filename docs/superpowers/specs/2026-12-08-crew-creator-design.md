@@ -60,7 +60,7 @@ L'agent `crew-creator` mène l'entretien en français ou en anglais selon l'util
 1. **But et déclencheurs** : ce que la crew fait, quand elle doit se lancer (phrases de déclenchement), ce qu'elle rend à la fin.
 2. **L'unité** : ce que la crew inventorie et sur quoi porte chaque case (fichier modifié, endpoint, écran, page de doc, table…). Ses `kinds`, ses champs obligatoires, ce qui la rend `critical`, et comment le cartographe la trouve (commandes, dossiers, conventions).
 3. **Les domaines** : 3 à 5 angles d'attaque, chacun avec un chef. L'agent en propose à partir du but.
-4. **Les spécialistes et leurs vérifications** : par domaine, 2 à 5 spécialistes, chacun avec un code court et une liste de vérifications (`checks`), avec à quoi elles s'appliquent (`applies`), sous quelle condition (`when`), selon quelles dimensions (`per`) et à quelle profondeur. L'agent rédige, l'utilisateur corrige.
+4. **Les spécialistes et leurs vérifications** : par domaine, 1 à 5 spécialistes (un seul suffit pour un domaine étroit), chacun avec un code court et une liste de vérifications (`checks`), avec à quoi elles s'appliquent (`applies`), sous quelle condition (`when`), selon quelles dimensions (`per`) et à quelle profondeur. L'agent rédige, l'utilisateur corrige.
 5. **Les dimensions et profondeurs** : les axes qui multiplient les cases (rôle, environnement, locale, cible de build…) et ce que `quick` / `standard` / `exhaustive` activent.
 6. **La preuve** : quels types de preuve comptent (`code`, `command`, `screenshot`, `snapshot`, `network`, `console`, ou un type propre), et ce qu'un `pass` doit montrer.
 7. **Sortie** : où va le rapport (Téléchargements par défaut), PDF ou Markdown.

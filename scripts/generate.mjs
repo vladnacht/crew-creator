@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node scripts/generate.mjs <crew.json> --out <dir>   render a crew from its spec (overwrites its own files)
+// node scripts/generate.mjs <crew.json> --out <dir>   render a crew from its spec (overwrites only the same crew)
 // node scripts/generate.mjs --check <crew.json>       validate the spec only
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,13 +27,14 @@ if (check) {
   process.exit(0);
 }
 
-// a folder that holds agents of another crew is never overwritten
+// only a missing or empty folder, or one holding this same crew, is ever written to
 const dir = path.resolve(out);
-const agentsDir = path.join(dir, 'agents');
-for (const f of fs.existsSync(agentsDir) ? fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md')) : []) {
-  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(path.join(agentsDir, f), 'utf8'))?.[1] ?? '';
-  const name = /^name:\s*(\S+)/m.exec(front)?.[1];
-  if (name !== spec.name && !name?.startsWith(`${spec.name}-`)) die(`foreign crew: ${path.join(agentsDir, f)} (name: ${name ?? 'none'}, expected ${spec.name}-…)`);
+if (fs.existsSync(dir) && fs.readdirSync(dir).length) {
+  let name;
+  try { name = JSON.parse(fs.readFileSync(path.join(dir, 'crew.json'), 'utf8')).name; } catch {}
+  if (name !== spec.name) die(`foreign crew: ${dir} is not empty and its crew.json is not ${spec.name} (found: ${name ?? 'no crew.json'})`);
+  // fully generated folders: cleared so a renamed specialist or kind leaves no stale file
+  for (const sub of ['agents', path.join('tests', 'fixture')]) fs.rmSync(path.join(dir, sub), { recursive: true, force: true });
 }
 
 const ctx = buildContext(spec);

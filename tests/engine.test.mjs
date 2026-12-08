@@ -240,6 +240,16 @@ test('matrix quick: only critical units get the full set, the others only the ba
     ['test-a::cor.compiles::lang=ts', 'test-a::sec.secrets']);
 });
 
+test('matrix quick: a baseline check of a deeper depth still gives cells', () => {
+  const dir = tmpDir('matrix-baseline-deep');
+  const env = { CREW_CATALOG: catalogWith(dir, c => { c.depths.quick.baseline = ['cor.logic.errors']; }) };
+  const g = matrixGraph();
+  g.units.push({ id: 'src-b', kind: 'source', title: 'src/b.ts', source: ['src/b.ts:1'], path: 'src/b.ts', lang: 'ts' });
+  const r = runMatrix(dir, g, 'quick', env);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.deepEqual(idsOf(r.matrix).filter(id => id.includes('::cor.logic.errors')), ['src-a::cor.logic.errors', 'src-b::cor.logic.errors']);
+});
+
 test('matrix: depth extra and fixed dimensions filtered by depth and by the check', () => {
   const dir = tmpDir('matrix-fixed');
   const env = { CREW_CATALOG: catalogWith(dir, c => {
