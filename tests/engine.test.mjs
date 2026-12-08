@@ -298,3 +298,179 @@ test('batches: small max-cells gives several batches and never splits a unit', (
   assert.equal(none.code, 0, none.err);
   assert.deepEqual(lines(none.out), ['no cell for domain correctness in wave 2']);
 });
+
+// ---------------------------------------------------------------- reports, coverage, wave2, status
+
+// a real run: init + graph + matrix standard + batches correctness, in a project with a 3-line src/a.ts
+const reportRun = name => {
+  const project = tmpDir(name);
+  fs.mkdirSync(path.join(project, 'src'));
+  fs.writeFileSync(path.join(project, 'src', 'a.ts'), 'export const a = 1;\nexport const b = 2;\n');
+  const i = engine(['init', project, '--run-id', 'r1']);
+  assert.equal(i.code, 0, i.err);
+  const run = path.join(project, '.pr-review', 'runs', 'r1');
+  const m = engine(['matrix', writeGraph(run, matrixGraph()), '--run', run, '--depth', 'standard']);
+  assert.equal(m.code, 0, m.err);
+  const b = engine(['batches', '--run', run, '--domain', 'correctness', '--wave', '1']);
+  assert.equal(b.code, 0, b.err);
+  const read = f => JSON.parse(fs.readFileSync(path.join(run, f), 'utf8'));
+  const batch = agent => read(`missions/batches/w1/${agent}-b1.json`);
+  const write = (agent, report, raw) => {
+    const f = path.join(run, 'reports', `${agent}-w1-b1.json`);
+    fs.writeFileSync(f, raw ?? JSON.stringify({ agent, batch: 'b1', findings: [], ...report }));
+    return f;
+  };
+  return { project, run, read, batch, write };
+};
+const PROOF = [{ kind: 'code', ref: 'src/a.ts:1' }, { kind: 'command', ref: 'npx tsc --noEmit', excerpt: 'Found 0 errors.' }];
+const passAll = cells => cells.map(c => ({ id: c.id, status: 'pass', evidence: PROOF }));
+const LOGIC = 'pr-review-cor-logic';
+const DATA = 'pr-review-cor-data';
+
+test('reports: a complete valid report passes', () => {
+  const t = reportRun('rep-ok');
+  const f = t.write(LOGIC, { cells: passAll(t.batch(LOGIC).cells) });
+  const r = engine(['reports', '--project', t.project, f]);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.deepEqual(lines(r.out), [`✓ ${LOGIC}-w1-b1.json agent=${LOGIC} cells=5/5 pass=5 fail=0 na=0 blocked=0 extra=0 findings=0 P0=0 P1=0 P2=0 P3=0`]);
+});
+
+test('reports: a missing cell and a cell not in the batch are invalid', () => {
+  const t = reportRun('rep-missing');
+  const cells = passAll(t.batch(LOGIC).cells);
+  const dropped = cells.pop();
+  cells.push({ id: 'src-a::cor.logic.edgez::lang=ts', status: 'na', reason: 'typo in the cell id on purpose' });
+  const r = engine(['reports', '--project', t.project, t.write(LOGIC, { cells })]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^✗ /);
+  assert.ok(r.out.includes(`    invalid: missing cell ${dropped.id}\n`), r.out);
+  assert.match(r.out, /invalid: cell src-a::cor\.logic\.edgez::lang=ts is not in the batch/);
+});
+
+test('reports: a pass on a check with proof needs evidence of a proof kind', () => {
+  const t = reportRun('rep-proof');
+  const cells = passAll(t.batch(LOGIC).cells);
+  const compiles = cells.find(c => c.id === 'src-a::cor.compiles::lang=ts');
+  compiles.evidence = 'read the code';
+  // a check without proof still accepts free text
+  cells.find(c => c.id === 'src-a::cor.logic.errors').evidence = 'read src/a.ts, no error path';
+  const f = t.write(LOGIC, { cells });
+  const r = engine(['reports', '--project', t.project, f]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^✗ /);
+  assert.deepEqual(lines(r.out).slice(1), ['    invalid: src-a::cor.compiles::lang=ts: proof requires evidence of kind command']);
+
+  // command evidence without its output, and a kind outside evidence_kinds
+  compiles.evidence = { kind: 'command', ref: 'npx tsc --noEmit' };
+  cells.find(c => c.id === 'src-a::cor.logic.edges::lang=ts').evidence = [{ kind: 'code', ref: 'src/a.ts:1' }, { kind: 'console', ref: 'x' }];
+  const r2 = engine(['reports', '--project', t.project, t.write(LOGIC, { cells })]);
+  assert.equal(r2.code, 1);
+  assert.deepEqual(lines(r2.out).slice(1), [
+    '    invalid: src-a::cor.compiles::lang=ts: command evidence needs a non-empty "excerpt" (its output)',
+    '    invalid: src-a::cor.logic.edges::lang=ts: evidence kind "console" not in code, command, snapshot']);
+});
+
+test('reports: a code ref beyond the end of the file is dangling evidence', () => {
+  const t = reportRun('rep-dangling');
+  const cells = passAll(t.batch(LOGIC).cells);
+  cells.find(c => c.id === 'src-a::cor.logic.edges::lang=ts').evidence = { kind: 'code', ref: 'src/a.ts:999' };
+  const r = engine(['reports', '--project', t.project, t.write(LOGIC, { cells })]);
+  // dangling evidence is reported for the lead to fix, it does not make the report invalid (qa.mjs semantics)
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(lines(r.out).slice(1), ['    dangling evidence: src-a::cor.logic.edges::lang=ts: line 999 beyond end of src/a.ts (3 lines)']);
+});
+
+test('reports: a fail needs a finding of the report; findings and observations are checked', () => {
+  const t = reportRun('rep-fail');
+  const cells = passAll(t.batch(LOGIC).cells);
+  cells[0] = { id: cells[0].id, status: 'fail', finding: 'LOG-001' };
+  const finding = { id: 'LOG-001', title: 'Off by one', severity: 'P2', confidence: 'high', category: 'boundary', units: ['src-a'],
+    expected: 'a = 0', actual: 'a = 1', repro: ['read src/a.ts'], evidence: [{ kind: 'code', ref: 'src/a.ts:1-2' }] };
+  const ok = engine(['reports', '--project', t.project, t.write(LOGIC, { cells, findings: [finding], observations: [{ for: DATA, note: 'see the contract' }] })]);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /^✓ .* pass=4 fail=1 .* findings=1 P0=0 P1=0 P2=1 P3=0$/m);
+
+  const r = engine(['reports', '--project', t.project, t.write(LOGIC, { cells,
+    findings: [{ ...finding, id: 'LOG-002', severity: 'P9', category: '' }], observations: [{ for: 'cor-data', note: 'x' }] })]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^✗ /);
+  for (const msg of [`${cells[0].id}: fail must point to a finding of this report (got "LOG-001")`, 'LOG-002: missing "category"',
+    'LOG-002: severity "P9" not in P0,P1,P2,P3', 'observation for "cor-data": not a pr-review specialist'])
+    assert.ok(r.out.includes(`    invalid: ${msg}`), `${msg}\n---\n${r.out}`);
+});
+
+test('reports: invalid JSON is reported and exits 1', () => {
+  const t = reportRun('rep-json');
+  const r = engine(['reports', '--project', t.project, t.write(LOGIC, null, '{')]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^✗ .*pr-review-cor-logic-w1-b1\.json: invalid JSON/);
+});
+
+test('coverage: empty cells exit 1 and land in gaps.json; complete reports exit 0; extra cells are added', () => {
+  const t = reportRun('coverage');
+  t.write(LOGIC, { cells: passAll(t.batch(LOGIC).cells) });
+  const partial = engine(['coverage', '--run', t.run]);
+  assert.equal(partial.code, 1, partial.err);
+  assert.match(partial.out, /^12 empty cell\(s\) — see matrix\/gaps\.json$/m);
+  const gaps = t.read('matrix/gaps.json');
+  assert.deepEqual(Object.keys(gaps.empty).sort(), Object.keys(t.read('matrix/coverage.json').by_agent).filter(a => a !== LOGIC).sort());
+  assert.deepEqual(gaps.empty[DATA], [{ id: 'src-a::cor.data.contract', unit: 'src-a', check: 'cor.data.contract' }]);
+
+  // every agent reports on its whole mission; one adds an extra cell
+  for (const f of fs.readdirSync(path.join(t.run, 'missions')).filter(f => f.endsWith('.json'))) {
+    const agent = f.replace(/\.json$/, '');
+    const extra = agent === LOGIC ? [{ id: 'X-a-overflow', unit: 'src-a', title: 'Large inputs', status: 'pass', evidence: PROOF }] : [];
+    t.write(agent, { cells: passAll(t.read(`missions/${f}`).cells), extra_cells: extra });
+  }
+  const full = engine(['coverage', '--run', t.run]);
+  assert.equal(full.code, 0, full.out + full.err);
+  const cov = t.read('matrix/coverage.json');
+  assert.deepEqual(Object.keys(cov), ['generated_at', 'totals', 'by_domain', 'by_agent', 'cells']);
+  assert.deepEqual(cov.totals, { cells: 18, pass: 18, fail: 0, na: 0, blocked: 0, empty: 0 });
+  assert.deepEqual(cov.cells.find(c => c.id === 'X-a-overflow').check, 'extra');
+  assert.match(full.out, /^of which 1 extra cell\(s\) added by specialists/m);
+  assert.match(full.out, /^TOTAL\s+18\s+18\s+0\s+0\s+0\s+0\s+100%$/m);
+});
+
+test('wave2: empty and blocked cells go to missions/wave2 with previous on the blocked ones', () => {
+  const t = reportRun('wave2');
+  const cells = passAll(t.batch(LOGIC).cells);
+  cells[0] = { id: cells[0].id, status: 'blocked', reason: 'the build needs a private registry token' };
+  t.write(LOGIC, { cells });
+  assert.equal(engine(['coverage', '--run', t.run]).code, 1);
+  const stale = { id: 'X-old', unit: 'src-a', check: 'extra', agent: LOGIC };
+  fs.writeFileSync(path.join(t.run, 'missions', 'wave2', `${LOGIC}.json`), JSON.stringify({ cells: [stale] }));
+  const r = engine(['wave2', '--run', t.run]);
+  assert.equal(r.code, 0, r.err);
+  const logic = t.read(`missions/wave2/${LOGIC}.json`);
+  assert.equal(logic.wave, 2);
+  assert.deepEqual(logic.cells.map(c => c.id), [cells[0].id, 'X-old']);
+  assert.deepEqual(logic.cells[0].previous, { status: 'blocked', reason: 'the build needs a private registry token', source: `${LOGIC}-w1-b1.json` });
+  assert.equal(logic.cells[0].unit, 'src-a');
+  assert.deepEqual(t.read(`missions/wave2/${DATA}.json`).cells.map(c => [c.id, c.previous]), [['src-a::cor.data.contract', undefined]]);
+  assert.match(r.out, new RegExp(`${LOGIC}\\.json  cells=2 \\(empty=0 blocked=1\\)`));
+});
+
+test('status: specialists running, to consolidate, consolidated, invalid lead file', () => {
+  const t = reportRun('status');
+  const status = () => { const r = engine(['status', '--run', t.run, '--wave', '1']); assert.equal(r.code, 0, r.err); return lines(r.out); };
+  let out = status();
+  assert.match(out[0], /^correctness\s+specialists running\s+reports 0\/2  missing: pr-review-cor-data-b1 pr-review-cor-logic-b1$/);
+  assert.deepEqual(out.slice(1, 4).map(l => l.replace(/\s+/g, ' ')), ['security not started reports 0/0', 'tests not started reports 0/0', 'maintainability not started reports 0/0']);
+  assert.equal(out.at(-1), 'waiting: correctness');
+
+  t.write(LOGIC, { cells: passAll(t.batch(LOGIC).cells) });
+  t.write(DATA, { cells: passAll(t.batch(DATA).cells) });
+  assert.match(status()[0], /^correctness\s+to consolidate\s+reports 2\/2$/);
+
+  const lead = path.join(t.run, 'leads', 'correctness.json');
+  fs.writeFileSync(lead, '{}');
+  out = status();
+  assert.match(out[0], /^correctness\s+consolidated\s+reports 2\/2$/);
+  assert.equal(out.at(-1), 'wave 1: every started domain is consolidated');
+
+  fs.writeFileSync(lead, '{');
+  out = status();
+  assert.match(out[0], /^correctness\s+lead file is not valid JSON/);
+  assert.equal(out.at(-1), 'waiting: correctness');
+});

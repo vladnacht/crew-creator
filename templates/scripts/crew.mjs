@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // crew core CLI: the deterministic half of the crew. Everything that decides
 // *what* must be reviewed (inventory completeness, the coverage matrix and
-// batches, and later report validation and coverage merge) lives here, so the
+// batches, report validation and the coverage merge) lives here, so the
 // agents cannot silently skip a case. The crew is described by its catalog,
 // references/checks.json next to this script (or $CREW_CATALOG).
 //
@@ -9,6 +9,10 @@
 //   node crew.mjs graph-check <unit-graph.json> [--discovery FILE]
 //   node crew.mjs matrix <unit-graph.json> --run RUN --depth <depth>
 //   node crew.mjs batches --run RUN --domain D --wave 1|2 [--max-cells 60]
+//   node crew.mjs reports --project DIR [--batch B.json] <report.json>...
+//   node crew.mjs coverage --run RUN
+//   node crew.mjs wave2 --run RUN
+//   node crew.mjs status --run RUN --wave 1|2
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,6 +50,11 @@ const KINDS = asList(UNIT.kinds);
 const REQUIRED = asList(UNIT.required);
 const DEPTH_ORDER = Object.keys(CATALOG.depths || {});
 const DIM_ORDER = Object.keys(CATALOG.dimensions || {});
+const SEVERITIES = Object.keys(CATALOG.severity || {});
+const EVIDENCE_KINDS = asList(CATALOG.evidence_kinds);
+const STATUS_RANK = { fail: 4, pass: 3, na: 2, blocked: 1 };
+const CONFIDENCE = ['high', 'medium', 'low'];
+const DOMAIN_WIDTH = Math.max(12, ...Object.keys(CATALOG.domains).map(d => d.length));
 
 // ---------------------------------------------------------------- init
 
@@ -258,9 +267,226 @@ function batches(opts) {
   if (!written) console.log(`no cell for domain ${domain} in wave ${wave}`);
 }
 
+// ---------------------------------------------------------------- reports
+
+function checkCodeRef(root, ref, cache) {
+  const m = /^(.+?):(\d+)(?:-(\d+))?$/.exec(ref);
+  if (!m) return 'code ref must be "path:line" or "path:start-end"';
+  const abs = path.join(root, m[1]);
+  if (!fs.existsSync(abs)) return `file not found: ${m[1]}`;
+  if (!cache.has(abs)) cache.set(abs, fs.readFileSync(abs, 'utf8').split('\n').length);
+  const n = cache.get(abs);
+  if (Number(m[3] || m[2]) > n) return `line ${m[3] || m[2]} beyond end of ${m[1]} (${n} lines)`;
+  return null;
+}
+
+function inferBatch(reportFile) {
+  const m = /^(.+)-w(\d+)-b(\d+)\.json$/.exec(path.basename(reportFile));
+  if (!m) return null;
+  return path.join(path.dirname(path.dirname(reportFile)), 'missions', 'batches', `w${m[2]}`, `${m[1]}-b${m[3]}.json`);
+}
+
+// one evidence item { kind, ref, excerpt? }: a malformed item makes the report invalid, a ref that does not resolve is dangling
+function checkEvidence(e, where, root, cache, problems, dangling) {
+  if (!EVIDENCE_KINDS.includes(e?.kind)) { problems.push(`${where}: evidence kind "${e?.kind}" not in ${EVIDENCE_KINDS.join(', ')}`); return; }
+  if (!String(e.ref ?? '').trim()) { problems.push(`${where}: evidence without ref`); return; }
+  if (e.kind === 'command' && !String(e.excerpt ?? '').trim()) problems.push(`${where}: command evidence needs a non-empty "excerpt" (its output)`);
+  if (e.kind === 'code') { const err = checkCodeRef(root, e.ref, cache); if (err) dangling.push(`${where}: ${err}`); }
+  if ((e.kind === 'screenshot' || e.kind === 'snapshot') && !fs.existsSync(path.join(root, e.ref))) dangling.push(`${where}: missing file ${e.ref}`);
+}
+
+function validateReport(r, root, batch) {
+  const problems = [], dangling = [], cache = new Map();
+  if (!r.agent) problems.push('missing "agent"');
+  if (!Array.isArray(r.cells)) problems.push('"cells" must be an array');
+  if (!Array.isArray(r.findings)) problems.push('"findings" must be an array');
+  const findingIds = new Set();
+  for (const [i, f] of (r.findings || []).entries()) {
+    const where = f?.id || `findings[${i}]`;
+    if (f?.id && findingIds.has(f.id)) problems.push(`duplicate finding id ${f.id}`);
+    findingIds.add(f?.id);
+    for (const k of ['id', 'title', 'severity', 'confidence', 'category', 'expected', 'actual'])
+      if (f?.[k] === undefined || f[k] === '') problems.push(`${where}: missing "${k}"`);
+    if (f?.severity && !SEVERITIES.includes(f.severity)) problems.push(`${where}: severity "${f.severity}" not in ${SEVERITIES}`);
+    if (f?.confidence && !CONFIDENCE.includes(f.confidence)) problems.push(`${where}: confidence "${f.confidence}" not in ${CONFIDENCE}`);
+    if (f?.units !== undefined && !Array.isArray(f.units)) problems.push(`${where}: "units" must be an array of unit ids`);
+    if (!Array.isArray(f?.repro) || !f.repro.length) problems.push(`${where}: "repro" must be a non-empty array of steps`);
+    if (!Array.isArray(f?.evidence) || !f.evidence.length) problems.push(`${where}: "evidence" must be a non-empty array`);
+    for (const e of asList(f?.evidence)) checkEvidence(e, where, root, cache, problems, dangling);
+  }
+  const checkCell = (c, label) => {
+    if (!c?.id) { problems.push(`${label}: cell without id`); return; }
+    if (!STATUS_RANK[c.status]) { problems.push(`${c.id}: status "${c.status}" not in pass, fail, na, blocked`); return; }
+    if (c.status === 'pass' && isEmpty(c.evidence)) problems.push(`${c.id}: pass without "evidence"`);
+    if (c.status === 'fail' && !findingIds.has(c.finding)) problems.push(`${c.id}: fail must point to a finding of this report (got "${c.finding}")`);
+    if ((c.status === 'na' || c.status === 'blocked') && !(c.reason && String(c.reason).length >= 15)) problems.push(`${c.id}: ${c.status} needs a precise "reason"`);
+    if (c.status !== 'pass' || isEmpty(c.evidence)) return;
+    // a cell id is <unit>::<check>[::dim=value…]; an X- cell names no catalog check, so it has no proof rule
+    const proof = asList(CATALOG.checks.find(k => k.id === String(c.id).split('::')[1])?.proof);
+    if (typeof c.evidence === 'object') {
+      const items = asList(c.evidence);
+      if (proof.length && !items.some(e => proof.includes(e?.kind))) problems.push(`${c.id}: proof requires evidence of kind ${proof.join(', ')}`);
+      for (const e of items) checkEvidence(e, c.id, root, cache, problems, dangling);
+    } else if (proof.length) problems.push(`${c.id}: proof requires evidence of kind ${proof.join(', ')}`);
+    // free-text evidence: check every image path it cites, not the whole string
+    else for (const img of String(c.evidence).match(/[^\s;,'"`()]+\.(?:png|jpe?g|webp)\b/gi) || [])
+      if (!fs.existsSync(path.join(root, img))) dangling.push(`${c.id}: missing file ${img}`);
+  };
+  for (const c of r.cells || []) checkCell(c, 'cells');
+  for (const c of r.extra_cells || []) {
+    checkCell(c, 'extra_cells');
+    if (c?.id && !c.id.startsWith('X-')) problems.push(`${c.id}: extra cell ids must start with "X-"`);
+    if (!c?.unit || !c?.title) problems.push(`${c?.id}: extra cell needs "unit" and "title"`);
+  }
+  for (const o of r.observations || [])
+    if (!CATALOG.specialists[o?.for]) problems.push(`observation for "${o?.for}": not a ${CATALOG.name} specialist (${Object.keys(CATALOG.specialists).join(', ')})`);
+  let missing = 0;
+  if (batch) {
+    const got = new Set((r.cells || []).map(c => c?.id));
+    const expected = new Set(batch.cells.map(c => c.id));
+    for (const id of expected) if (!got.has(id)) { missing++; if (missing <= 20) problems.push(`missing cell ${id}`); }
+    if (missing > 20) problems.push(`… and ${missing - 20} more missing cells`);
+    for (const id of got) if (!expected.has(id)) problems.push(`cell ${id} is not in the batch (typo?) — put new checks in extra_cells`);
+  }
+  return { problems, dangling, missing };
+}
+
+function reports(opts) {
+  const root = path.resolve(opts.project || fail('--project is required'));
+  const files = opts._;
+  if (!files.length) fail('usage: reports --project DIR [--batch BATCH.json] <report.json>...');
+  if (opts.batch && files.length > 1) fail('--batch works with a single report');
+  let invalid = 0;
+  for (const file of files) {
+    let r;
+    try { r = readJson(file); } catch (e) {
+      console.log(`✗ ${file}: ${e.code === 'ENOENT' ? 'missing' : 'invalid JSON: ' + e.message}`); invalid++; continue;
+    }
+    const batchFile = opts.batch || inferBatch(path.resolve(file));
+    const batch = batchFile && fs.existsSync(batchFile) ? readJson(batchFile) : null;
+    const { problems, dangling } = validateReport(r, root, batch);
+    const tally = s => (r.cells || []).filter(c => c?.status === s).length;
+    const sev = SEVERITIES.map(s => `${s}=${(r.findings || []).filter(f => f?.severity === s).length}`).join(' ');
+    const ok = problems.length === 0;
+    if (!ok) invalid++;
+    console.log(`${ok ? '✓' : '✗'} ${path.basename(file)} agent=${r.agent ?? '?'} cells=${(r.cells || []).length}${batch ? `/${batch.cells.length}` : ' (no batch found)'} ` +
+      `pass=${tally('pass')} fail=${tally('fail')} na=${tally('na')} blocked=${tally('blocked')} extra=${(r.extra_cells || []).length} findings=${(r.findings || []).length} ${sev}`);
+    for (const p of problems) console.log(`    invalid: ${p}`);
+    for (const d of dangling) console.log(`    dangling evidence: ${d}`);
+  }
+  process.exit(invalid ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- coverage
+
+function coverage(opts) {
+  const run = path.resolve(opts.run || fail('--run is required'));
+  const base = readJson(path.join(run, 'matrix', 'cells.json')).cells;
+  const cells = new Map(base.map(c => [c.id, { ...c, status: 'empty' }]));
+  const wave2Dir = path.join(run, 'missions', 'wave2');
+  if (fs.existsSync(wave2Dir)) for (const f of fs.readdirSync(wave2Dir).filter(f => f.endsWith('.json')))
+    for (const c of readJson(path.join(wave2Dir, f)).cells || []) if (!cells.has(c.id)) cells.set(c.id, { ...c, status: 'empty' });
+  const reportDir = path.join(run, 'reports');
+  const unreadable = [];
+  for (const f of fs.existsSync(reportDir) ? fs.readdirSync(reportDir).filter(f => f.endsWith('.json')).sort() : []) {
+    let r;
+    try { r = readJson(path.join(reportDir, f)); } catch { unreadable.push(f); continue; }
+    const take = (c, extra) => {
+      if (!c?.id || !STATUS_RANK[c.status]) return;
+      let cur = cells.get(c.id);
+      if (!cur && extra) {
+        const spec = CATALOG.specialists[r.agent] || {};
+        cur = { id: c.id, unit: c.unit, check: 'extra', agent: r.agent, domain: spec.domain, dims: {}, title: c.title, status: 'empty' };
+        cells.set(c.id, cur);
+      }
+      if (!cur) return;
+      if (cur.status === 'empty' || STATUS_RANK[c.status] > STATUS_RANK[cur.status]) {
+        Object.assign(cur, { status: c.status, source: f, finding: c.finding, evidence: c.evidence, reason: c.reason });
+      }
+    };
+    for (const c of r.cells || []) take(c, false);
+    for (const c of r.extra_cells || []) take(c, true);
+  }
+  const all = [...cells.values()];
+  const count = (list, s) => list.filter(c => c.status === s).length;
+  const row = list => ({ cells: list.length, pass: count(list, 'pass'), fail: count(list, 'fail'), na: count(list, 'na'), blocked: count(list, 'blocked'), empty: count(list, 'empty') });
+  const byDomain = Object.fromEntries(Object.keys(CATALOG.domains).map(d => [d, row(all.filter(c => c.domain === d))]));
+  const byAgent = Object.fromEntries(Object.keys(CATALOG.specialists).map(a => [a, row(all.filter(c => c.agent === a))]).filter(([, v]) => v.cells));
+  const totals = row(all);
+  writeJson(path.join(run, 'matrix', 'coverage.json'), { generated_at: new Date().toISOString(), totals, by_domain: byDomain, by_agent: byAgent, cells: all });
+  const group = s => {
+    const out = {};
+    for (const c of all.filter(c => c.status === s)) (out[c.agent] ||= []).push(s === 'blocked' ? { id: c.id, unit: c.unit, check: c.check, reason: c.reason } : { id: c.id, unit: c.unit, check: c.check });
+    return out;
+  };
+  writeJson(path.join(run, 'matrix', 'gaps.json'), { empty: group('empty'), blocked: group('blocked') });
+  const pct = r => (r.cells ? Math.round(100 * (r.cells - r.empty) / r.cells) : 100);
+  console.log(`${'domain'.padEnd(DOMAIN_WIDTH)}  cells   pass   fail     na blocked  empty  filled`);
+  for (const [d, r] of [...Object.entries(byDomain), ['TOTAL', totals]])
+    console.log(`${d.padEnd(DOMAIN_WIDTH)} ${[r.cells, r.pass, r.fail, r.na, r.blocked, r.empty].map(n => String(n).padStart(6)).join(' ')}  ${String(pct(r)).padStart(5)}%`);
+  const added = all.filter(c => c.check === 'extra').length;
+  if (added) console.log(`of which ${added} extra cell(s) added by specialists (X-…), on top of the ${all.length - added} cells of the matrix and wave 2`);
+  if (unreadable.length) console.log(`unreadable reports (ignored): ${unreadable.join(', ')}`);
+  console.log(`wrote ${path.join(run, 'matrix', 'coverage.json')} and gaps.json`);
+  if (totals.empty) { console.log(`${totals.empty} empty cell(s) — see matrix/gaps.json`); process.exit(1); }
+}
+
+// ---------------------------------------------------------------- wave2
+
+function wave2(opts) {
+  const run = path.resolve(opts.run || fail('--run is required'));
+  const cov = readJson(path.join(run, 'matrix', 'coverage.json'));
+  const todo = cov.cells.filter(c => c.status === 'empty' || c.status === 'blocked');
+  const byAgent = {};
+  for (const c of todo) (byAgent[c.agent] ||= []).push({
+    id: c.id, unit: c.unit, kind: c.kind, check: c.check, agent: c.agent, domain: c.domain, dims: c.dims, title: c.title,
+    ...(c.status === 'blocked' ? { previous: { status: 'blocked', reason: c.reason, source: c.source } } : {}),
+  });
+  const dir = path.join(run, 'missions', 'wave2');
+  for (const [agent, cells] of Object.entries(byAgent)) {
+    const f = path.join(dir, `${agent}.json`);
+    const existing = fs.existsSync(f) ? readJson(f).cells || [] : [];
+    const ids = new Set(cells.map(c => c.id));
+    const merged = [...cells, ...existing.filter(c => !ids.has(c.id))];
+    writeJson(f, { agent, domain: CATALOG.specialists[agent]?.domain, wave: 2, cells: merged });
+    console.log(`${f}  cells=${merged.length} (empty=${cells.filter(c => !c.previous).length} blocked=${cells.filter(c => c.previous).length})`);
+  }
+  if (!todo.length) console.log('nothing to retry: no empty or blocked cell');
+}
+
+// ---------------------------------------------------------------- status
+
+// Subagents run in the background: a lead can end its turn while its
+// specialists still work. Files are the only reliable completion signal.
+function status(opts) {
+  const run = path.resolve(opts.run || fail('--run is required'));
+  const wave = Number(opts.wave || 1);
+  const dir = path.join(run, 'missions', 'batches', `w${wave}`);
+  const byDomain = new Map();
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort() : []) {
+    const m = f.match(/^(.+)-b(\d+)\.json$/);
+    if (!m) continue;
+    const domain = CATALOG.specialists[m[1]]?.domain || '?';
+    const report = path.join(run, 'reports', `${m[1]}-w${wave}-b${m[2]}.json`);
+    if (!byDomain.has(domain)) byDomain.set(domain, { done: [], waiting: [] });
+    byDomain.get(domain)[fs.existsSync(report) ? 'done' : 'waiting'].push(`${m[1]}-b${m[2]}`);
+  }
+  const pending = [];
+  for (const domain of Object.keys(CATALOG.domains)) {
+    const lead = path.join(run, 'leads', wave === 1 ? `${domain}.json` : `${domain}-w2.json`);
+    const b = byDomain.get(domain);
+    let state = !b ? 'not started' : b.waiting.length ? 'specialists running' : 'to consolidate';
+    if (fs.existsSync(lead)) try { readJson(lead); state = 'consolidated'; } catch { state = 'lead file is not valid JSON'; }
+    if (state !== 'consolidated' && (b || fs.existsSync(lead))) pending.push(domain);
+    console.log(`${domain.padEnd(DOMAIN_WIDTH)} ${state.padEnd(20)} reports ${b ? b.done.length : 0}/${b ? b.done.length + b.waiting.length : 0}` +
+      (b?.waiting.length ? `  missing: ${b.waiting.join(' ')}` : ''));
+  }
+  console.log(pending.length ? `waiting: ${pending.join(' ')}` : `wave ${wave}: every started domain is consolidated`);
+}
+
 // ---------------------------------------------------------------- main
 
-const COMMANDS = { init, 'graph-check': graphCheck, matrix, batches };
+const COMMANDS = { init, 'graph-check': graphCheck, matrix, batches, reports, coverage, wave2, status };
 const opts = parseArgs(process.argv.slice(2));
 const cmd = opts._.shift();
 if (!COMMANDS[cmd]) {
