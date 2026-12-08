@@ -62,7 +62,8 @@ for (const ref of ['unit-graph', 'lead-protocol', 'specialist-protocol', 'report
   write(`references/${ref}.md`, tpl(`references/${ref}.md`));
 const catalog = buildCatalog(spec);
 write('references/checks.json', json(catalog));
-for (const f of ['SKILL.md', 'README.md', 'LICENSE']) write(f, tpl(f));
+// the SKILL.md template carries a .tpl suffix so skill marketplaces do not list it as a second skill
+for (const f of ['SKILL.md', 'README.md', 'LICENSE']) write(f, tpl(f === 'SKILL.md' ? 'SKILL.md.tpl' : f));
 write('package.json', json(packageJson(spec)));
 write('.claude-plugin/plugin.json', json(pluginJson(spec)));
 write('crew.json', fs.readFileSync(file, 'utf8'));
