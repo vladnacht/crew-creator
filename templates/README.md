@@ -25,7 +25,7 @@ The deterministic half lives in `scripts/crew.mjs` (inventory check, matrix, bat
 - As a Claude Code plugin: add this folder to a local marketplace and install `{{crew.name}}`.
 - Or with symbolic links: `ln -s "$PWD"/agents/*.md ~/.claude/agents/`.
 
-Requires Node.js 18 or later. Check the environment with `npm run doctor`{{#if output.pdf}} (the first run installs `playwright-core` for the PDF; without a Chromium, Chrome or Edge the HTML report is kept){{/if}}.
+Requires Node.js 18 or later. Check the environment with `npm run doctor`{{#if output.pdf}} (the first run installs `playwright-core` for the PDF; without a Chromium, Chrome or Edge the HTML report is kept){{/if}}.{{#if output.github}} Posting the review on the pull request needs the GitHub CLI (`gh auth login`).{{/if}}
 
 ## Run
 
@@ -33,7 +33,7 @@ In the project to review, ask Claude Code for a review with this crew, or launch
 
 ## The report
 
-Each run lives in `{{crew.run_dir}}/runs/<RUN_ID>/` inside the project (excluded from git). The final report is `report.md` and `report.html` there{{#if output.pdf}}, plus `{{crew.name}}-report-<project>-<RUN_ID>.pdf` in the Downloads folder (`{{crew.output_var}}` overrides the folder){{/if}}.
+Each run lives in `{{crew.run_dir}}/runs/<RUN_ID>/` inside the project (excluded from git). The final report is `report.md` and `report.html` there{{#if output.pdf}}, plus `{{crew.name}}-report-<project>-<RUN_ID>.pdf` in the Downloads folder (`{{crew.output_var}}` overrides the folder){{/if}}.{{#if output.github}} `scripts/github.mjs` then posts it as one review on the pull request: a summary body and one inline comment per issue whose evidence points at a line of the diff.{{/if}}
 
 ## Regenerate
 

@@ -99,7 +99,7 @@ export function buildContext(spec) {
     })),
     controller_notes: spec.controller_notes,
     guardrails_extra: spec.guardrails_extra,
-    output: { ...spec.output, pdf: spec.output.format === 'pdf' },
+    output: { ...spec.output, pdf: spec.output.format === 'pdf', github: spec.output.github ?? '' },
     year: new Date().getFullYear(),
   };
 }

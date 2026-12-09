@@ -74,6 +74,7 @@ export function validateSpec(input) {
   subset('unit.required', u.required, fields);
   const evidence = new Set(strings('evidence_kinds', s.evidence_kinds));
   strings('guardrails_extra', s.guardrails_extra);
+  if (s.output.github !== undefined && s.output.github !== 'review') err(`output.github: "${s.output.github}" is not supported (only "review": a pull request review posted with gh)`);
 
   const domainList = objects('domains', s.domains);
   const specialistList = objects('specialists', s.specialists);

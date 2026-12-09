@@ -51,7 +51,8 @@ It prints `CREW_HOME=…`; a `✗ node` line means Node.js 18 or later is missin
 | `PARALLEL_LEADS` | 2 | domain leads running at the same time |
 | `PARALLEL` | 4 | specialists running at the same time, per lead |
 | Scope | the whole project | the user can narrow it down: pass it to the mapper |
-{{#if output.pdf}}| Output folder | Downloads | where the PDF goes; `{{crew.output_var}}` or an explicit request from the user overrides it |{{else}}| Output folder | the run folder | `report.md` and `report.html` stay in `$RUN` |{{/if}}
+{{#if output.github}}| `PR` | the pull request of the current branch | number or URL of the pull request to post the review on (`--pr`); another repository needs `--repo OWNER/NAME` |
+{{/if}}{{#if output.pdf}}| Output folder | Downloads | where the PDF goes; `{{crew.output_var}}` or an explicit request from the user overrides it |{{else}}| Output folder | the run folder | `report.md` and `report.html` stay in `$RUN` |{{/if}}
 
 {{#if unit.critical_when}}A {{unit.singular}} is critical when it {{unit.critical_when}}.
 
@@ -151,9 +152,23 @@ node "$CREW_HOME/scripts/report.mjs" --run "$RUN"
 
 It writes `$RUN/report.md` and `$RUN/report.html`{{#if output.pdf}}, and `{{crew.name}}-report-<project>-<RUN_ID>.pdf` in the Downloads folder (`--out <folder>` if the user asked for another one). Without a browser it keeps the HTML and prints the install command{{/if}}. Note the paths it prints.
 
-## Step 7: hand back
+{{#if output.github}}## Step 6b: post the review on the pull request
 
-1. Present to the user, from `report.md`: the path of the {{#if output.pdf}}**PDF** (or the HTML when no PDF was made){{else}}**report** (`report.md` and `report.html`){{/if}}; the summary line; the coverage table by domain; every P0 and P1 (one line each: id, title, {{unit.singular}}); P2 and P3 grouped; the systemic problems; what was not covered and why. Point out the gaps between what the leads reported and what the controller kept (`rejected` in `consolidated.json`).
+```bash
+node "$CREW_HOME/scripts/github.mjs" --run "$RUN" --dry-run
+```
+
+It prints how many issues become inline comments (those whose `code` evidence points at a line of the diff) and how many stay in the review body, and writes the payload to `$RUN/github-review.payload.json`. Then post it, unless the user asked for the report only:
+
+```bash
+node "$CREW_HOME/scripts/github.mjs" --run "$RUN"
+```
+
+Add `--pr <number|url>` (and `--repo OWNER/NAME`) when the pull request is not the one of the current branch. It posts one review (`COMMENT`), once per run: a second call stops with `already posted` unless `--force`. `gh … failed` with an authentication message: give the fix (`gh auth login`) and hand back without posting.
+
+{{/if}}## Step 7: hand back
+
+1. Present to the user, from `report.md`: {{#if output.github}}the URL of the review posted on the pull request (or why it was not posted); {{/if}}the path of the {{#if output.pdf}}**PDF** (or the HTML when no PDF was made){{else}}**report** (`report.md` and `report.html`){{/if}}; the summary line; the coverage table by domain; every P0 and P1 (one line each: id, title, {{unit.singular}}); P2 and P3 grouped; the systemic problems; what was not covered and why. Point out the gaps between what the leads reported and what the controller kept (`rejected` in `consolidated.json`).
 2. The crew changes nothing in the project. If the session has a fix tool, offer it, citing `$RUN/consolidated.json` (format in `references/report-contract.md`), without launching it.
 
 If you are a subagent yourself, your final answer fits in 15 lines: path of the report, coverage, P0 to P3 count, the five most severe problems, what was not covered.
