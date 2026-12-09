@@ -36,11 +36,16 @@ const stateFile = path.join(run, 'github-review.json');
 const state = readIf(stateFile);
 if (state?.url && !has('force')) fail(`already posted: ${state.url} (use --force to post again)`);
 
+// reads are retried on a network hiccup; the POST is not, since GitHub may have received it
 function gh(argv) {
-  const r = spawnSync('gh', argv, { cwd: project, encoding: 'utf8' });
-  if (r.error?.code === 'ENOENT') fail('gh not found: install the GitHub CLI (https://cli.github.com) and run `gh auth login`');
-  if (r.status !== 0) fail(`gh ${argv.slice(0, 2).join(' ')} failed: ${(r.stderr || r.stdout).trim()}`);
-  return r.stdout;
+  const tries = argv[0] === 'api' ? 1 : 3;
+  let r;
+  for (let i = 0; i < tries; i++) {
+    r = spawnSync('gh', argv, { cwd: project, encoding: 'utf8' });
+    if (r.error?.code === 'ENOENT') fail('gh not found: install the GitHub CLI (https://cli.github.com) and run `gh auth login`');
+    if (r.status === 0) return r.stdout;
+  }
+  return fail(`gh ${argv.slice(0, 2).join(' ')} failed: ${(r.stderr || r.stdout).trim()}`);
 }
 const repoArgs = opt('repo') ? ['--repo', opt('repo')] : [];
 const prArgs = opt('pr') ? [opt('pr')] : [];
