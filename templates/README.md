@@ -22,7 +22,7 @@ The deterministic half lives in `scripts/crew.mjs` (inventory check, matrix, bat
 
 ## Install
 
-- As a Claude Code plugin: add this folder to a local marketplace and install `{{crew.name}}`.
+- As a Claude Code plugin, once this folder is pushed to GitHub: `/plugin marketplace add <owner>/<repo>` then `/plugin install {{crew.name}}@{{crew.name}}` (the marketplace manifest is `.claude-plugin/marketplace.json`).
 - Or with symbolic links: `ln -s "$PWD"/agents/*.md ~/.claude/agents/`.
 
 Requires Node.js 18 or later. Check the environment with `npm run doctor`{{#if output.pdf}} (the first run installs `playwright-core` for the PDF; without a Chromium, Chrome or Edge the HTML report is kept){{/if}}.{{#if output.github}} Posting the review on the pull request needs the GitHub CLI (`gh auth login`).{{/if}}

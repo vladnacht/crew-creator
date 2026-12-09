@@ -40,7 +40,7 @@ test('generate writes every file and prints them with a summary line', () => {
     ...DOMAINS.map(d => `agents/pr-review-lead-${d}.md`), ...SPECIALISTS.map(s => `agents/${s}.md`),
     ...['checks.json', 'unit-graph.md', 'lead-protocol.md', 'specialist-protocol.md', 'report-contract.md', 'run-layout.md', 'guardrails.md'].map(f => `references/${f}`),
     'scripts/crew.mjs', 'scripts/report.mjs', 'scripts/github.mjs', 'scripts/lib/browser.mjs', 'scripts/doctor.mjs',
-    'SKILL.md', 'README.md', 'LICENSE', 'package.json', '.claude-plugin/plugin.json', 'crew.json', '.gitignore',
+    'SKILL.md', 'README.md', 'LICENSE', 'package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', 'crew.json', '.gitignore',
     'tests/selftest.mjs', 'tests/fixture/unit-graph.json', 'tests/fixture/discovery.txt',
     ...KINDS.map(k => `tests/fixture/project/${k}-sample.txt`),
   ];
@@ -148,6 +148,7 @@ test('the orchestrator posts the review only when output.github is set', () => {
 test('package.json depends on playwright-core only for a pdf output; doctor finds the crew', () => {
   assert.ok(!read(OUT, 'package.json').includes('playwright-core'));
   assert.equal(JSON.parse(read(OUT, '.claude-plugin/plugin.json')).name, 'pr-review');
+  assert.deepEqual(JSON.parse(read(OUT, '.claude-plugin/marketplace.json')).plugins.map(p => [p.name, p.source]), [['pr-review', './']]);
 
   const dir = tmpDir('pdf');
   const spec = JSON.parse(read(ROOT, 'examples/pr-review/crew.json'));

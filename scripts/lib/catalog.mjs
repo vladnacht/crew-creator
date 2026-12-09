@@ -112,6 +112,14 @@ export function packageJson(spec) {
   };
 }
 
+// lets a pushed crew install with `/plugin marketplace add <owner>/<repo>` then `/plugin install <name>@<name>`
+export function marketplaceJson(spec) {
+  return {
+    name: spec.name, owner: spec.author ?? {}, metadata: { description: `Marketplace for the ${spec.name} plugin`, version: '0.1.0' },
+    plugins: [{ name: spec.name, source: './', description: spec.description ?? '', version: '0.1.0' }],
+  };
+}
+
 export function pluginJson(spec) {
   return {
     name: spec.name, version: '0.1.0', description: spec.description ?? '', author: spec.author ?? {}, license: 'MIT',
