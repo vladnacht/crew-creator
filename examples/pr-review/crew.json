@@ -435,10 +435,11 @@
   ],
   "controller_notes": "Replay every finding yourself: re-read the cited `file:line` in the diff, rerun the cited command and compare its output to the excerpt. Reject a finding whose line does not show the problem or whose command does not reproduce it. Merge findings with the same root cause across domains and recalibrate severities with the domain lead notes.",
   "guardrails_extra": [
-    "Never push, never comment on the PR, never modify the reviewed code: the crew only reads and reports."
+    "Never push, never modify the reviewed code: the crew only reads and reports. Only the orchestrator posts, once, the review built by scripts/github.mjs."
   ],
   "output": {
-    "format": "pdf",
-    "dir": "downloads"
+    "format": "md",
+    "dir": "downloads",
+    "github": "review"
   }
 }

@@ -89,7 +89,7 @@ Show, in the user's language:
 1. **The tree**: the output of `find "<out>" -type f | sort`, with one line on the roles (orchestrator, mapper, one lead per domain, the specialists, gap hunter, controller, `scripts/crew.mjs` engine, `references/checks.json` catalog).
 2. **Local install**, one of:
    - symbolic links: `ln -s "<out>"/agents/*.md ~/.claude/agents/`;
-   - or as a plugin: add the folder to a local plugin marketplace, then install `<name>` with `/plugin install`.
+   - or as a plugin: push the folder to GitHub, then `/plugin marketplace add <owner>/<repo>` and `/plugin install <name>@<name>` (`.claude-plugin/marketplace.json` is generated).
 3. **Run it**: open Claude Code in the project to review and ask for `<one of the trigger phrases>`.
 4. **Zip for Agensi**: `cd "<parent of out>" && zip -r <name>.zip <name> -x '<name>/.git/*' '<name>/node_modules/*' '<name>/tests/.tmp/*'`.
 5. **Change it later**: `<out>/crew.json` is now the only file to edit (the `<cwd>/crew.json` draft is no longer used and can be deleted); then run `node "$CREW_CREATOR_HOME/scripts/generate.mjs" "<out>/crew.json" --out "<out>"`. Hand edits to generated files are lost on regeneration.

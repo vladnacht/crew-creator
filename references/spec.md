@@ -39,7 +39,7 @@ All free texts (`description`, `lead_notes`, `body`, check titles, `controller_n
 | `checks` | yes | | See below. |
 | `controller_notes` | no | `""` | How the controller replays findings (which file to re-read, which command to rerun). |
 | `guardrails_extra` | no | `[]` | List of extra rules every agent obeys, e.g. `"Never call a write endpoint on a shared environment."` |
-| `output` | no | `{ "format": "md", "dir": "downloads" }` | `format: "md"`: `report.md` and `report.html` stay in the run folder. `format: "pdf"`: also a PDF in the Downloads folder (`<NAME>_OUTPUT_DIR` overrides), and `playwright-core` becomes a dependency of the crew. `dir` only knows `downloads`. |
+| `output` | no | `{ "format": "md", "dir": "downloads" }` | `format: "md"`: `report.md` and `report.html` stay in the run folder. `format: "pdf"`: also a PDF in the Downloads folder (`<NAME>_OUTPUT_DIR` overrides), and `playwright-core` becomes a dependency of the crew. `dir` only knows `downloads`. `github: "review"`: the orchestrator also posts the result as one review on the pull request with the GitHub CLI (`scripts/github.mjs`: summary body, one inline comment per issue whose `code` evidence is a `file:line` of the diff); only for crews whose unit comes from a pull request. |
 
 ## `unit`: what the crew inventories
 

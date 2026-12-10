@@ -39,8 +39,8 @@ test('generate writes every file and prints them with a summary line', () => {
     'agents/pr-review.md', 'agents/pr-review-mapper.md', 'agents/pr-review-gap-hunter.md', 'agents/pr-review-controller.md',
     ...DOMAINS.map(d => `agents/pr-review-lead-${d}.md`), ...SPECIALISTS.map(s => `agents/${s}.md`),
     ...['checks.json', 'unit-graph.md', 'lead-protocol.md', 'specialist-protocol.md', 'report-contract.md', 'run-layout.md', 'guardrails.md'].map(f => `references/${f}`),
-    'scripts/crew.mjs', 'scripts/report.mjs', 'scripts/lib/browser.mjs', 'scripts/doctor.mjs',
-    'SKILL.md', 'README.md', 'LICENSE', 'package.json', '.claude-plugin/plugin.json', 'crew.json', '.gitignore',
+    'scripts/crew.mjs', 'scripts/report.mjs', 'scripts/github.mjs', 'scripts/lib/browser.mjs', 'scripts/doctor.mjs',
+    'SKILL.md', 'README.md', 'LICENSE', 'package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', 'crew.json', '.gitignore',
     'tests/selftest.mjs', 'tests/fixture/unit-graph.json', 'tests/fixture/discovery.txt',
     ...KINDS.map(k => `tests/fixture/project/${k}-sample.txt`),
   ];
@@ -49,7 +49,7 @@ test('generate writes every file and prints them with a summary line', () => {
 });
 
 test('the engine is copied verbatim and crew.json is kept for regeneration', () => {
-  for (const f of ['crew.mjs', 'report.mjs', 'doctor.mjs', 'lib/browser.mjs'])
+  for (const f of ['crew.mjs', 'report.mjs', 'github.mjs', 'doctor.mjs', 'lib/browser.mjs'])
     assert.equal(read(OUT, `scripts/${f}`), read(ROOT, `templates/scripts/${f}`), f);
   assert.equal(read(OUT, 'crew.json'), read(ROOT, 'examples/pr-review/crew.json'));
 });
@@ -65,7 +65,7 @@ test('buildCatalog matches the engine fixture, plus title and output', () => {
   const { title, output, ...rest } = buildCatalog(spec);
   assert.deepEqual(rest, JSON.parse(read(ROOT, 'tests/fixtures/catalog.json')));
   assert.equal(title, 'PR Review Crew');
-  assert.deepEqual(output, { format: 'pdf', dir: 'downloads' });
+  assert.deepEqual(output, { format: 'md', dir: 'downloads', github: 'review' });
 });
 
 test('buildCatalog fills by_depth of a fixed dimension', () => {
@@ -130,19 +130,34 @@ test('a specialist carries its body and each of its checks', () => {
   }
 });
 
-test('package.json depends on playwright-core only for a pdf output; doctor finds the crew', () => {
-  const pkg = JSON.parse(read(OUT, 'package.json'));
-  assert.equal(pkg.dependencies['playwright-core'], '^1.49.0');
-  assert.equal(JSON.parse(read(OUT, '.claude-plugin/plugin.json')).name, 'pr-review');
-
-  const dir = tmpDir('md');
+test('the orchestrator posts the review only when output.github is set', () => {
+  const orch = read(OUT, 'agents/pr-review.md');
+  assert.ok(orch.includes('## Step 6b: post the review on the pull request') && orch.includes('| `PR` |'));
+  assert.ok(read(OUT, 'SKILL.md').includes('posted as one review on the pull request'));
+  const dir = tmpDir('nogithub');
   const spec = JSON.parse(read(ROOT, 'examples/pr-review/crew.json'));
-  spec.output.format = 'md';
+  delete spec.output.github;
+  fs.writeFileSync(path.join(dir, 'crew.json'), JSON.stringify(spec));
+  const out = path.join(dir, 'crew');
+  assert.equal(generate(path.join(dir, 'crew.json'), out).code, 0);
+  const plain = read(out, 'agents/pr-review.md');
+  assert.ok(!plain.includes('Step 6b') && !plain.includes('github.mjs') && !plain.includes('| `PR` |'));
+  assert.deepEqual(JSON.parse(read(out, 'references/checks.json')).output, { format: 'md', dir: 'downloads' });
+});
+
+test('package.json depends on playwright-core only for a pdf output; doctor finds the crew', () => {
+  assert.ok(!read(OUT, 'package.json').includes('playwright-core'));
+  assert.equal(JSON.parse(read(OUT, '.claude-plugin/plugin.json')).name, 'pr-review');
+  assert.deepEqual(JSON.parse(read(OUT, '.claude-plugin/marketplace.json')).plugins.map(p => [p.name, p.source]), [['pr-review', './']]);
+
+  const dir = tmpDir('pdf');
+  const spec = JSON.parse(read(ROOT, 'examples/pr-review/crew.json'));
+  spec.output.format = 'pdf';
   fs.writeFileSync(path.join(dir, 'crew.json'), JSON.stringify(spec));
   const out = path.join(dir, 'crew');
   const r = generate(path.join(dir, 'crew.json'), out);
   assert.equal(r.code, 0, r.err);
-  assert.ok(!read(out, 'package.json').includes('playwright-core'));
+  assert.equal(JSON.parse(read(out, 'package.json')).dependencies['playwright-core'], '^1.49.0');
   const doctor = spawnSync(process.execPath, [path.join(out, 'scripts', 'doctor.mjs'), '--no-install'], { encoding: 'utf8' });
   assert.equal(doctor.status, 0, doctor.stderr);
   assert.match(doctor.stdout, new RegExp(`^CREW_HOME=${out}$`, 'm'));

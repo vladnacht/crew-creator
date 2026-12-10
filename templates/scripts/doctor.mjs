@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Environment check of the crew. Only a Node.js older than 18 fails (exit 1);
-// a missing browser just means the PDF is skipped (the HTML report is kept).
+// a missing browser just means the PDF is skipped (the HTML report is kept),
+// a missing gh that the review will not be posted on the pull request.
 //
 //   node doctor.mjs [--no-install]
 
@@ -33,6 +34,11 @@ if (catalog?.output?.format === 'pdf') {
   } catch (e) {
     console.log(`✗ no browser (PDF will be skipped; fix: cd ${CREW_HOME} && npm install && npx playwright install chromium)`);
   }
+}
+
+if (catalog?.output?.github === 'review') {
+  const r = spawnSync('gh', ['auth', 'status'], { encoding: 'utf8' });
+  console.log(r.status === 0 ? '✓ gh authenticated' : '✗ gh (the review will not be posted on the pull request; fix: install the GitHub CLI and run `gh auth login`)');
 }
 
 console.log(`CREW_HOME=${CREW_HOME}`);

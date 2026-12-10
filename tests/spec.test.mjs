@@ -35,6 +35,11 @@ test('proof outside evidence_kinds is reported', () => {
   assert.ok(has(errs((s) => { s.checks[0].proof = ['screenshot']; }), 'screenshot'));
 });
 
+test('output.github accepts only review', () => {
+  assert.ok(has(errs((s) => { s.output.github = 'comment'; }), 'output.github'));
+  assert.deepEqual(errs((s) => { delete s.output.github; }), []);
+});
+
 test('domain without specialist is reported', () => {
   assert.ok(has(errs((s) => { s.domains.push({ id: 'empty', title: 'Empty' }); }), 'empty'));
 });

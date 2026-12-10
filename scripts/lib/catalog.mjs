@@ -99,7 +99,7 @@ export function buildContext(spec) {
     })),
     controller_notes: spec.controller_notes,
     guardrails_extra: spec.guardrails_extra,
-    output: { ...spec.output, pdf: spec.output.format === 'pdf' },
+    output: { ...spec.output, pdf: spec.output.format === 'pdf', github: spec.output.github ?? '' },
     year: new Date().getFullYear(),
   };
 }
@@ -109,6 +109,14 @@ export function packageJson(spec) {
     name: spec.name, version: '0.1.0', private: true, type: 'module', engines: { node: '>=18' },
     scripts: { doctor: 'node scripts/doctor.mjs', selftest: 'node tests/selftest.mjs' }, license: 'MIT',
     ...(spec.output.format === 'pdf' ? { dependencies: { 'playwright-core': '^1.49.0' } } : {}),
+  };
+}
+
+// lets a pushed crew install with `/plugin marketplace add <owner>/<repo>` then `/plugin install <name>@<name>`
+export function marketplaceJson(spec) {
+  return {
+    name: spec.name, owner: spec.author ?? {}, metadata: { description: `Marketplace for the ${spec.name} plugin`, version: '0.1.0' },
+    plugins: [{ name: spec.name, source: './', description: spec.description ?? '', version: '0.1.0' }],
   };
 }
 

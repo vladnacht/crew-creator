@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSpec } from './lib/spec.mjs';
 import { render } from './lib/render.mjs';
-import { buildCatalog, buildContext, packageJson, pluginJson } from './lib/catalog.mjs';
+import { buildCatalog, buildContext, marketplaceJson, packageJson, pluginJson } from './lib/catalog.mjs';
 import { writeFixture } from './lib/fixture.mjs';
 
 const TEMPLATES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates');
@@ -66,6 +66,7 @@ write('references/checks.json', json(catalog));
 for (const f of ['SKILL.md', 'README.md', 'LICENSE']) write(f, tpl(f === 'SKILL.md' ? 'SKILL.md.tpl' : f));
 write('package.json', json(packageJson(spec)));
 write('.claude-plugin/plugin.json', json(pluginJson(spec)));
+write('.claude-plugin/marketplace.json', json(marketplaceJson(spec)));
 write('crew.json', fs.readFileSync(file, 'utf8'));
 write('.gitignore', 'node_modules/\ntests/.tmp/\n');
 write('tests/selftest.mjs', tpl('tests/selftest.mjs'));

@@ -73,9 +73,9 @@ Default `evidence_kinds`: `code`, `command`, `snapshot`. Add `screenshot` only f
 
 ## 7. The output
 
-Ask: Markdown or PDF.
+Ask: Markdown or PDF, and, when the crew reviews a pull request, whether the result is also posted on it.
 
-Default `{ "format": "md", "dir": "downloads" }`: `report.md` and `report.html` in the run folder of the reviewed project. `pdf` adds a PDF in the Downloads folder (`<NAME>_OUTPUT_DIR` overrides it) and needs a Chromium, Chrome or Edge at run time; without one the HTML report is kept.
+Default `{ "format": "md", "dir": "downloads" }`: `report.md` and `report.html` in the run folder of the reviewed project. `pdf` adds a PDF in the Downloads folder (`<NAME>_OUTPUT_DIR` overrides it) and needs a Chromium, Chrome or Edge at run time; without one the HTML report is kept. `"github": "review"` (only when the unit comes from a pull request, like the changed files of pr-review) makes the orchestrator post the result as one review on the pull request with `gh`: summary body plus one inline comment per issue anchored on a line of the diff.
 
 Default `severity`: keep the four standard texts (P0 blocks the release, P1 major with no workaround, P2 noticeable with a workaround, P3 cosmetic); rewrite them only if the user's domain has its own scale. Default `controller_notes`: how to replay a finding with the crew's evidence kinds (re-read the cited `file:line`, rerun the cited command and compare its output). Default `guardrails_extra`: one line saying what the crew must never do to the reviewed project (it only reads and reports).
 
